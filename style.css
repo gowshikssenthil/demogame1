@@ -1,1079 +1,2003 @@
 /* ==========================================================================
-   Chronicle Capstan — Illuminated Manuscript Stylesheet
+   Chronicle Capstan — Level Metadata, Puzzle Rings & Fading Ink Ledges
+   Classic script (zero dependencies; works via file:// and HTTP servers).
+   Exposed at:
+     window.ChronicleCapstan.LEVEL_META
+     window.ChronicleCapstan.createPuzzleRing
+     window.ChronicleCapstan.getPlatformRect
+     window.ChronicleCapstan.makeFading
+     window.ChronicleCapstan.updateFading
+     window.ChronicleCapstan.Levels
    ========================================================================== */
 
-:root {
-  /* Warm walnut desk backdrop */
-  --walnut-highlight: #4d3221;
-  --walnut-mid: #332015;
-  --walnut-deep: #1b110b;
-  --walnut-edge: #0d0805;
+(function (global) {
+  'use strict';
 
-  /* Aged vellum / parchment */
-  --parchment-hi: #fbf4e2;
-  --parchment: #f0e1bc;
-  --parchment-lo: #d9bf89;
-  --parchment-stain: rgba(168, 126, 62, 0.24);
+  var NS = (global.ChronicleCapstan = global.ChronicleCapstan || {});
 
-  /* Iron-gall ink */
-  --ink: #24180f;
-  --ink-soft: #5b422a;
-  --ink-faint: rgba(36, 24, 15, 0.22);
+  var TWO_PI = Math.PI * 2;
+  var HALF_PI = Math.PI * 0.5;
 
-  /* Burnished gold leaf */
-  --gold-hi: #f2d982;
-  --gold: #c9982c;
-  --gold-deep: #7c5611;
+  /**
+   * Metadata for the 10 progressive illuminated-manuscript folios (Folio I – X).
+   * Single-screen 1280×720 progression from basic hauling to multi-ring finales.
+   */
+  var LEVEL_META = [
+    {
+      index: 0,
+      id: 1,
+      folio: 'I',
+      title: "Apprentice's Wharf",
+      subtitle: 'Single-capstan tutorial with a 24s dormant ink grace period.',
+      difficulty: 1,
+      parTime: 24,
+      inkGrace: 24,
+      dormantInkGrace: 24,
+      currentStrength: 16,
+      surgeInterval: 0,
+      surgeStrength: 0,
+      inkBleedRate: 0.38,
+      capstanCount: 1,
+      bargeCount: 1,
+      ringCount: 0,
+      hasFadingLedges: false,
+      hazardCount: 0,
+      mechanics: ['capstan', 'haul', 'tutorial']
+    },
+    {
+      index: 1,
+      id: 2,
+      folio: 'II',
+      title: 'Twin Moorings',
+      subtitle: 'Haul both barges home across your first fading ink ledge.',
+      difficulty: 2,
+      parTime: 34,
+      inkGrace: 10,
+      currentStrength: 24,
+      surgeInterval: 9.0,
+      surgeStrength: 14,
+      inkBleedRate: 0.5,
+      capstanCount: 2,
+      bargeCount: 2,
+      ringCount: 0,
+      hasFadingLedges: true,
+      hazardCount: 0,
+      mechanics: ['dual-capstan', 'dual-barge', 'fading-ledges']
+    },
+    {
+      index: 2,
+      id: 3,
+      folio: 'III',
+      title: 'Dual Gear Train',
+      subtitle: 'Couple two capstans to synchronize twin brass puzzle rings.',
+      difficulty: 3,
+      parTime: 40,
+      inkGrace: 6,
+      currentStrength: 30,
+      surgeInterval: 8.0,
+      surgeStrength: 18,
+      inkBleedRate: 0.62,
+      capstanCount: 2,
+      bargeCount: 2,
+      ringCount: 2,
+      hasFadingLedges: true,
+      hazardCount: 1,
+      mechanics: ['dual-capstan', 'puzzle-ring', 'gear-train', 'fading-ledges']
+    },
+    {
+      index: 3,
+      id: 4,
+      folio: 'IV',
+      title: 'Serpents in Margin',
+      subtitle: 'Evade patrolling ink serpents while keeping both seals taut.',
+      difficulty: 4,
+      parTime: 46,
+      inkGrace: 4,
+      currentStrength: 34,
+      surgeInterval: 7.0,
+      surgeStrength: 22,
+      inkBleedRate: 0.72,
+      capstanCount: 2,
+      bargeCount: 2,
+      ringCount: 2,
+      hasFadingLedges: true,
+      hazardCount: 3,
+      mechanics: ['serpent', 'wisp', 'puzzle-ring', 'fading-ledges']
+    },
+    {
+      index: 4,
+      id: 5,
+      folio: 'V',
+      title: 'Astrolabe Triad',
+      subtitle: 'Align 3 coupled rings across staggered fading ink ledges.',
+      difficulty: 5,
+      parTime: 56,
+      inkGrace: 3,
+      currentStrength: 38,
+      surgeInterval: 6.8,
+      surgeStrength: 26,
+      inkBleedRate: 0.8,
+      capstanCount: 3,
+      bargeCount: 3,
+      ringCount: 3,
+      hasFadingLedges: true,
+      hazardCount: 2,
+      mechanics: ['triple-ring', 'fading-ledges', 'dual-barge', 'serpent']
+    },
+    {
+      index: 5,
+      id: 6,
+      folio: 'VI',
+      title: 'Twin Winches',
+      subtitle: 'Balance two coupled capstans against surging river swells.',
+      difficulty: 6,
+      parTime: 48,
+      currentStrength: 42,
+      surgeInterval: 6.0,
+      surgeStrength: 28,
+      inkBleedRate: 0.88,
+      capstanCount: 2,
+      bargeCount: 1,
+      ringCount: 1,
+      hasFadingLedges: true,
+      hazardCount: 2,
+      mechanics: ['dual-capstan', 'surge', 'fading-ledges']
+    },
+    {
+      index: 6,
+      id: 7,
+      folio: 'VII',
+      title: 'The Orbiting Steps',
+      subtitle: 'Ride the carried rim platforms around twin brass rings.',
+      difficulty: 7,
+      parTime: 54,
+      currentStrength: 44,
+      surgeInterval: 5.8,
+      surgeStrength: 30,
+      inkBleedRate: 0.96,
+      capstanCount: 2,
+      bargeCount: 1,
+      ringCount: 2,
+      hasFadingLedges: true,
+      hazardCount: 2,
+      mechanics: ['puzzle-ring', 'rim-platforms', 'wisp']
+    },
+    {
+      index: 7,
+      id: 8,
+      folio: 'VIII',
+      title: 'Double Berth',
+      subtitle: 'Dock two gilded cargo barges before the margins darken.',
+      difficulty: 8,
+      parTime: 62,
+      currentStrength: 46,
+      surgeInterval: 5.4,
+      surgeStrength: 34,
+      inkBleedRate: 1.05,
+      capstanCount: 2,
+      bargeCount: 2,
+      ringCount: 2,
+      hasFadingLedges: true,
+      hazardCount: 3,
+      mechanics: ['dual-barge', 'dual-capstan', 'puzzle-ring']
+    },
+    {
+      index: 8,
+      id: 9,
+      folio: 'IX',
+      title: 'The Ink Squall',
+      subtitle: 'Time fading bridges through serpents, wisps, and fierce tides.',
+      difficulty: 9,
+      parTime: 70,
+      currentStrength: 52,
+      surgeInterval: 4.8,
+      surgeStrength: 40,
+      inkBleedRate: 1.18,
+      capstanCount: 2,
+      bargeCount: 2,
+      ringCount: 3,
+      hasFadingLedges: true,
+      hazardCount: 3,
+      mechanics: ['triple-ring', 'surge', 'serpent', 'wisp']
+    },
+    {
+      index: 9,
+      id: 10,
+      folio: 'X',
+      title: 'The Grand Chronicle',
+      subtitle: 'Align all three astrolabe seals and illuminate the final folio.',
+      difficulty: 10,
+      parTime: 82,
+      currentStrength: 56,
+      surgeInterval: 4.4,
+      surgeStrength: 44,
+      inkBleedRate: 1.28,
+      capstanCount: 2,
+      bargeCount: 2,
+      ringCount: 3,
+      hasFadingLedges: true,
+      hazardCount: 4,
+      mechanics: ['triple-ring', 'dual-barge', 'fading-ledges', 'surge', 'serpent', 'wisp']
+    }
+  ];
 
-  /* Lapis ultramarine (default manuscript accent) */
-  --lapis: #1f417c;
-  --lapis-hi: #3160b0;
-  --lapis-deep: #12274c;
+  /**
+   * Normalizes an angle difference into [-PI, PI].
+   * @param {number} a
+   * @param {number} b
+   * @returns {number}
+   */
+  function shortestAngleDiff(a, b) {
+    var diff = ((a - b) % TWO_PI + TWO_PI) % TWO_PI;
+    if (diff > Math.PI) diff -= TWO_PI;
+    return diff;
+  }
 
-  /* Victory state: Emerald & Gold */
-  --emerald-hi: #2d8a5e;
-  --emerald: #1c6644;
-  --emerald-deep: #0f3d28;
-  --emerald-tint: rgba(28, 102, 68, 0.10);
-  --emerald-glow: rgba(45, 138, 94, 0.34);
+  /**
+   * Projects a rotating rim platform (attached to a puzzle ring) OR a standard
+   * platform into a normalized world-space axis-aligned bounding box (AABB).
+   *
+   * Supported call shapes:
+   *   getPlatformRect(ring, platform)       -> projects rim platform around ring
+   *   getPlatformRect(ring, platformIndex)  -> projects ring.platforms[index]
+   *   getPlatformRect(platform)             -> normalizes a standalone platform
+   *
+   * @param {Object} ringOrPlatform
+   * @param {Object|number} [platformOrIndex]
+   * @returns {{ x:number, y:number, w:number, h:number, width:number, height:number, cx:number, cy:number, angle:number, solid:boolean, active:boolean, state:string, type:string, fading:boolean, countdown:number, platform:Object }|null}
+   */
+  function getPlatformRect(ringOrPlatform, platformOrIndex) {
+    if (!ringOrPlatform) return null;
 
-  /* Current target folio: Vermilion */
-  --vermilion-hi: #df4d36;
-  --vermilion: #c23622;
-  --vermilion-deep: #862012;
-  --vermilion-glow: rgba(194, 54, 34, 0.34);
+    // Two-arg mode: project a carried rim platform around a puzzle ring
+    if (platformOrIndex !== undefined && platformOrIndex !== null) {
+      var ring = ringOrPlatform;
+      var plat =
+        typeof platformOrIndex === 'number'
+          ? (ring.platforms || ring.rimPlatforms || [])[platformOrIndex]
+          : platformOrIndex;
+      if (!plat) return null;
 
-  /* Failure state: Crimson */
-  --crimson-hi: #c8322c;
-  --crimson: #961e1b;
-  --crimson-deep: #5c100f;
-  --crimson-tint: rgba(150, 30, 27, 0.10);
-  --crimson-glow: rgba(200, 50, 44, 0.32);
+      var rx = Number(ring.x) || 0;
+      var ry = Number(ring.y) || 0;
+      var ringRadius = Number(ring.radius !== undefined ? ring.radius : ring.r) || 58;
+      var ringAngle =
+        typeof ring.angle === 'number'
+          ? ring.angle
+          : typeof ring.rotation === 'number'
+            ? ring.rotation
+            : 0;
 
-  /* Literary serif typography stack (100% offline / file:// safe) */
-  --font-display: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, "Times New Roman", serif;
-  --font-body: "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
+      var localAngle = Number(plat.angle) || 0;
+      // Offset by -PI/2 so localAngle = 0 sits cleanly at the top 12 o'clock socket
+      var worldAngle = localAngle + ringAngle - HALF_PI;
+      var orbitRadius =
+        typeof plat.orbitRadius === 'number'
+          ? plat.orbitRadius
+          : ringRadius + (typeof plat.radiusOffset === 'number' ? plat.radiusOffset : 10);
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+      var pw = Math.max(8, Number(plat.w !== undefined ? plat.w : plat.width) || 68);
+      var ph = Math.max(8, Number(plat.h !== undefined ? plat.h : plat.height) || 16);
+      var cx = rx + Math.cos(worldAngle) * orbitRadius;
+      var cy = ry + Math.sin(worldAngle) * orbitRadius;
+      var px = cx - pw * 0.5;
+      var py = cy - ph * 0.5;
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  /* Warm walnut desk radial backdrop with subtle wood-grain texture */
-  background-color: var(--walnut-deep);
-  background-image:
-    radial-gradient(ellipse 90% 72% at 50% 42%, rgba(122, 82, 52, 0.28) 0%, transparent 62%),
-    repeating-linear-gradient(
-      2deg,
-      rgba(255, 224, 185, 0.018) 0px,
-      rgba(255, 224, 185, 0.018) 2px,
-      rgba(0, 0, 0, 0.03) 2px,
-      rgba(0, 0, 0, 0.03) 7px
-    ),
-    radial-gradient(
-      ellipse 88% 82% at 50% 44%,
-      var(--walnut-highlight) 0%,
-      var(--walnut-mid) 44%,
-      var(--walnut-deep) 78%,
-      var(--walnut-edge) 100%
+      var state = plat.state || 'solid';
+      var isSolid = plat.fading ? state !== 'ghost' : plat.solid !== false && plat.active !== false;
+
+      return {
+        x: px,
+        y: py,
+        w: pw,
+        h: ph,
+        width: pw,
+        height: ph,
+        cx: cx,
+        cy: cy,
+        angle: worldAngle,
+        solid: isSolid,
+        active: isSolid,
+        state: state,
+        type: plat.type || 'solid',
+        fading: Boolean(plat.fading),
+        countdown: typeof plat.countdown === 'number' ? plat.countdown : 1,
+        respawnProgress: typeof plat.respawnProgress === 'number' ? plat.respawnProgress : 0,
+        platform: plat
+      };
+    }
+
+    // One-arg mode: normalize a standalone or fading platform
+    var p = ringOrPlatform;
+    var x = Number(p.x) || 0;
+    var y = Number(p.y) || 0;
+    var w = Math.max(8, Number(p.w !== undefined ? p.w : p.width) || 120);
+    var h = Math.max(8, Number(p.h !== undefined ? p.h : p.height) || 24);
+    var st = p.state || (p.solid === false || p.active === false ? 'ghost' : p.warning ? 'warning' : 'solid');
+    var solid = p.fading ? st !== 'ghost' : p.solid !== false && p.active !== false;
+
+    return {
+      x: x,
+      y: y,
+      w: w,
+      h: h,
+      width: w,
+      height: h,
+      cx: x + w * 0.5,
+      cy: y + h * 0.5,
+      angle: 0,
+      solid: solid,
+      active: solid,
+      state: st,
+      type: p.type || 'solid',
+      fading: Boolean(p.fading),
+      countdown: typeof p.countdown === 'number' ? p.countdown : 1,
+      respawnProgress: typeof p.respawnProgress === 'number' ? p.respawnProgress : 0,
+      platform: p
+    };
+  }
+
+  /**
+   * Advances or evaluates a fading marginalia ink ledge's solid / warning / ghost cycle.
+   *
+   * Cycle order:
+   *   [0, solidDuration)                              -> 'solid'   (solid: true)
+   *   [solidDuration, solidDuration+warningDuration)  -> 'warning' (solid: true, countdown 1 -> 0)
+   *   [solid+warning, cycleDuration)                  -> 'ghost'   (solid: false, respawnProgress 0 -> 1)
+   *
+   * @param {Object} plat - Fading platform created by makeFading()
+   * @param {number} [dtOrTime=0] - Delta seconds (or absolute time when isAbsolute is true)
+   * @param {boolean} [isAbsolute=false] - Treat second argument as absolute clock time
+   * @returns {Object} The updated platform
+   */
+  function updateFading(plat, dtOrTime, isAbsolute) {
+    if (!plat) return plat;
+
+    var solidDur = Math.max(0.1, Number(plat.solidDuration) || 2.6);
+    var warnDur = Math.max(0.05, Number(plat.warningDuration) || 1.2);
+    var fadedDur = Math.max(0.1, Number(plat.fadedDuration !== undefined ? plat.fadedDuration : plat.ghostDuration) || 1.8);
+    var cycle = solidDur + warnDur + fadedDur;
+    plat.cycleDuration = cycle;
+
+    var phase = Number(plat.phase) || 0;
+    if (isAbsolute) {
+      plat.timer = Number(dtOrTime) || 0;
+    } else {
+      plat.timer = (Number(plat.timer) || 0) + (Number(dtOrTime) || 0);
+    }
+
+    var t = (((plat.timer + phase) % cycle) + cycle) % cycle;
+    var activeDur = solidDur + warnDur;
+
+    if (t < solidDur) {
+      plat.state = 'solid';
+      plat.solid = true;
+      plat.active = true;
+      plat.warning = false;
+      plat.countdown = 1;
+      plat.progress = 1 - t / activeDur;
+      plat.respawnProgress = 0;
+    } else if (t < activeDur) {
+      var warnElapsed = t - solidDur;
+      plat.state = 'warning';
+      plat.solid = true;
+      plat.active = true;
+      plat.warning = true;
+      plat.countdown = Math.max(0, Math.min(1, 1 - warnElapsed / warnDur));
+      plat.progress = Math.max(0, Math.min(1, 1 - t / activeDur));
+      plat.respawnProgress = 0;
+    } else {
+      var fadedElapsed = t - activeDur;
+      plat.state = 'ghost';
+      plat.solid = false;
+      plat.active = false;
+      plat.warning = false;
+      plat.countdown = 0;
+      plat.progress = 0;
+      plat.respawnProgress = Math.max(0, Math.min(1, fadedElapsed / fadedDur));
+    }
+
+    return plat;
+  }
+
+  /**
+   * Factory for a configurable cycling fading marginalia ink ledge.
+   * Compatible with drawPlatform(ctx, plat, time) and getPlatformRect(plat).
+   *
+   * Supports either:
+   *   makeFading({ x, y, w, h, solidDuration, warningDuration, fadedDuration, phase, ... })
+   *   makeFading(x, y, w, h, { solidDuration, warningDuration, fadedDuration, phase, ... })
+   *
+   * @param {Object|number} configOrX
+   * @param {number} [y]
+   * @param {number} [w]
+   * @param {number} [h]
+   * @param {Object} [opts]
+   * @returns {Object}
+   */
+  function makeFading(configOrX, y, w, h, opts) {
+    var cfg;
+    if (typeof configOrX === 'object' && configOrX !== null) {
+      cfg = configOrX;
+    } else {
+      cfg = Object.assign({}, opts || {}, {
+        x: configOrX,
+        y: y,
+        w: w,
+        h: h
+      });
+    }
+
+    var solidDuration = Math.max(0.1, Number(cfg.solidDuration !== undefined ? cfg.solidDuration : cfg.solidTime) || 2.6);
+    var warningDuration = Math.max(0.05, Number(cfg.warningDuration !== undefined ? cfg.warningDuration : cfg.warnTime) || 1.2);
+    var fadedDuration = Math.max(
+      0.1,
+      Number(
+        cfg.fadedDuration !== undefined
+          ? cfg.fadedDuration
+          : cfg.ghostDuration !== undefined
+            ? cfg.ghostDuration
+            : cfg.fadedTime
+      ) || 1.8
     );
-  color: var(--ink);
-  font-family: var(--font-body);
-  -webkit-font-smoothing: antialiased;
-  user-select: none;
-}
 
-/* --------------------------------------------------------------------------
-   Responsive 16:9 Manuscript-Framed Canvas Wrappers
-   -------------------------------------------------------------------------- */
-
-.viewport {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  padding: clamp(10px, 2.4vmin, 28px);
-}
-
-#stage {
-  position: relative;
-  width: min(100%, calc((100vh - clamp(20px, 4.8vmin, 56px)) * 16 / 9));
-  aspect-ratio: 16 / 9;
-  container-type: inline-size;
-  background:
-    radial-gradient(circle at 50% 45%, #f7ecd0 0%, #e9d6a7 72%, #d1b67d 100%);
-  border-radius: 6px;
-  border: 2px solid var(--gold-deep);
-  box-shadow:
-    0 0 0 1px rgba(242, 217, 130, 0.65) inset,
-    0 0 0 5px #22150d,
-    0 0 0 7px rgba(201, 152, 44, 0.5),
-    0 0 0 8px rgba(124, 86, 17, 0.35),
-    0 30px 76px rgba(0, 0, 0, 0.72),
-    0 10px 26px rgba(26, 14, 7, 0.55);
-  overflow: hidden;
-}
-
-/* Delicate inner manuscript margin line floating above canvas edge */
-#stage::after {
-  content: "";
-  position: absolute;
-  inset: 5px;
-  border: 1px solid rgba(124, 86, 17, 0.28);
-  border-radius: 3px;
-  pointer-events: none;
-  z-index: 5;
-}
-
-#game-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  outline: none;
-  background: transparent;
-}
-
-/* Compact top-right stage controls */
-.stage-tools {
-  position: absolute;
-  top: 1.5%;
-  right: 1.3%;
-  z-index: 10;
-  display: flex;
-  gap: 0.45em;
-  font-size: clamp(10px, 1.05cqw, 14px);
-}
-
-.tool-btn {
-  appearance: none;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35em;
-  padding: 0.36em 0.72em;
-  border-radius: 3px;
-  border: 1px solid rgba(124, 86, 17, 0.75);
-  background: linear-gradient(180deg, rgba(252, 245, 226, 0.94), rgba(235, 217, 174, 0.92));
-  color: var(--ink);
-  font-family: var(--font-display);
-  font-size: 0.9em;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  box-shadow: 0 2px 6px rgba(15, 9, 4, 0.28);
-  transition: background 140ms ease, border-color 140ms ease, transform 100ms ease;
-}
-
-.tool-btn:hover,
-.tool-btn:focus-visible {
-  background: #fffaf0;
-  border-color: var(--gold);
-  outline: 2px solid var(--lapis);
-  outline-offset: 1px;
-}
-
-.tool-btn:active {
-  transform: translateY(1px);
-}
-
-/* --------------------------------------------------------------------------
-   Modal Overlay & Parchment Card Styling
-   -------------------------------------------------------------------------- */
-
-#modal-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 20;
-  display: grid;
-  place-items: center;
-  padding: clamp(10px, 2.6cqw, 32px);
-  background: radial-gradient(circle at 50% 44%, rgba(36, 22, 12, 0.56), rgba(14, 8, 5, 0.82));
-  backdrop-filter: blur(2.5px);
-  font-size: clamp(10px, 1.25cqw, 16px);
-  transition: background 220ms ease, opacity 180ms ease;
-}
-
-#modal-overlay[hidden] {
-  display: none;
-}
-
-.manuscript-modal {
-  position: relative;
-  width: min(94%, 62em);
-  max-height: 94%;
-  display: flex;
-  flex-direction: column;
-  gap: 0.85em;
-  padding: 1.3em 1.75em 1.05em;
-  color: var(--ink);
-  font-family: var(--font-body);
-  background:
-    radial-gradient(ellipse at 16% 12%, rgba(255, 252, 242, 0.78), transparent 55%),
-    radial-gradient(ellipse at 86% 90%, var(--parchment-stain), transparent 52%),
-    linear-gradient(165deg, var(--parchment-hi) 0%, var(--parchment) 58%, var(--parchment-lo) 100%);
-  border: 2px solid var(--gold-deep);
-  border-radius: 5px;
-  box-shadow:
-    0 0 0 1px rgba(255, 250, 235, 0.82) inset,
-    0 0 0 5px var(--parchment-lo) inset,
-    0 0 0 6.5px rgba(124, 86, 17, 0.65) inset,
-    0 20px 50px rgba(8, 4, 2, 0.6);
-  overflow-y: auto;
-  transition: border-color 220ms ease, box-shadow 220ms ease, background 220ms ease;
-}
-
-/* Top illuminated accent bar inside modal */
-.manuscript-modal::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, transparent, var(--gold), var(--lapis), var(--gold), transparent);
-  opacity: 0.85;
-  pointer-events: none;
-}
-
-/* Corner rubric flourishes */
-.corner {
-  position: absolute;
-  width: 1.4em;
-  height: 1.4em;
-  pointer-events: none;
-  border-color: var(--crimson);
-  border-style: solid;
-  opacity: 0.78;
-  transition: border-color 220ms ease;
-}
-
-.corner--tl { top: 0.55em; left: 0.55em; border-width: 2px 0 0 2px; }
-.corner--tr { top: 0.55em; right: 0.55em; border-width: 2px 2px 0 0; }
-.corner--bl { bottom: 0.55em; left: 0.55em; border-width: 0 0 2px 2px; }
-.corner--br { bottom: 0.55em; right: 0.55em; border-width: 0 2px 2px 0; }
-
-/* Modal Header */
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1em;
-  padding-bottom: 0.65em;
-  border-bottom: 1px solid var(--ink-faint);
-}
-
-.title-lockup {
-  display: flex;
-  align-items: center;
-  gap: 0.7em;
-  min-width: 0;
-}
-
-.drop-cap {
-  flex: 0 0 auto;
-  width: 2.35em;
-  height: 2.35em;
-  display: grid;
-  place-items: center;
-  font-family: var(--font-display);
-  font-size: 1.45em;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--gold-hi);
-  background: radial-gradient(circle at 32% 28%, var(--lapis-hi), var(--lapis) 70%, var(--lapis-deep) 100%);
-  border: 2px solid var(--gold);
-  border-radius: 4px;
-  box-shadow:
-    0 0 0 1px rgba(255, 240, 195, 0.42) inset,
-    0 3px 8px rgba(20, 12, 6, 0.36);
-  transition: background 220ms ease, border-color 220ms ease;
-}
-
-.title-text h1 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.68em;
-  font-weight: 700;
-  line-height: 1.08;
-  letter-spacing: 0.04em;
-  color: var(--ink);
-}
-
-.title-text p {
-  margin: 0.16em 0 0;
-  font-size: 0.86em;
-  font-style: italic;
-  color: var(--ink-soft);
-  letter-spacing: 0.02em;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5em;
-  flex: 0 0 auto;
-}
-
-/* Modal Views */
-.modal-view {
-  display: flex;
-  flex-direction: column;
-  gap: 0.85em;
-}
-
-.modal-view[hidden] {
-  display: none;
-}
-
-.section-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-family: var(--font-display);
-  font-size: 0.82em;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--crimson);
-}
-
-.section-label .progress-summary {
-  font-family: var(--font-body);
-  font-size: 1.02em;
-  font-weight: 600;
-  text-transform: none;
-  letter-spacing: 0.03em;
-  color: var(--ink-soft);
-}
-
-/* --------------------------------------------------------------------------
-   10-Level Folio Selection Grid (5 × 2)
-   States:
-   - Unlocked (default / .is-unlocked / .unlocked)
-   - Cleared (.is-cleared / .cleared) — emerald border + seal
-   - Current target (.is-current / .current / .is-selected / [aria-current]) — vermilion highlight
-   - Locked (:disabled / .is-locked / .locked) — dimmed disabled card
-   -------------------------------------------------------------------------- */
-
-.level-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 0.68em;
-}
-
-.level-card {
-  appearance: none;
-  position: relative;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.24em;
-  min-height: 5.25em;
-  padding: 0.62em 0.5em;
-  text-align: center;
-  color: var(--ink);
-  font-family: var(--font-body);
-  background: linear-gradient(180deg, rgba(255, 251, 240, 0.92) 0%, rgba(235, 217, 174, 0.88) 100%);
-  border: 1.5px solid rgba(124, 86, 17, 0.62);
-  border-radius: 4px;
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.78) inset,
-    0 2px 5px rgba(42, 27, 14, 0.14);
-  transition: transform 120ms ease, border-color 140ms ease, box-shadow 140ms ease, background 140ms ease, opacity 140ms ease;
-}
-
-/* Unlocked folio (explicit class matches default enabled state) */
-.level-card.is-unlocked,
-.level-card.unlocked {
-  color: var(--ink);
-  background: linear-gradient(180deg, rgba(255, 252, 243, 0.94) 0%, rgba(237, 220, 178, 0.9) 100%);
-  border-color: rgba(140, 98, 22, 0.7);
-}
-
-.level-card:hover:not(:disabled):not(.is-locked):not(.locked),
-.level-card:focus-visible:not(:disabled):not(.is-locked):not(.locked) {
-  transform: translateY(-2px);
-  border-color: var(--lapis);
-  background: linear-gradient(180deg, #fffaf0 0%, #f1e1b6 100%);
-  box-shadow:
-    0 0 0 1px rgba(31, 65, 124, 0.25) inset,
-    0 6px 12px rgba(42, 27, 14, 0.22);
-  outline: 2px solid var(--lapis);
-  outline-offset: 1px;
-}
-
-.level-card:active:not(:disabled):not(.is-locked):not(.locked) {
-  transform: translateY(0);
-}
-
-/* Cleared folio: Emerald border & gilded seal */
-.level-card.is-cleared,
-.level-card.cleared {
-  border: 2px solid var(--emerald);
-  background:
-    radial-gradient(ellipse at 50% 0%, rgba(45, 138, 94, 0.12), transparent 65%),
-    linear-gradient(180deg, rgba(244, 252, 247, 0.94) 0%, rgba(214, 232, 206, 0.9) 100%);
-  box-shadow:
-    0 0 0 1px rgba(45, 138, 94, 0.22) inset,
-    0 3px 8px rgba(15, 61, 40, 0.16);
-}
-
-.level-card.is-cleared::after,
-.level-card.cleared::after {
-  content: "✓";
-  position: absolute;
-  top: 0.3em;
-  right: 0.34em;
-  width: 1.28em;
-  height: 1.28em;
-  display: grid;
-  place-items: center;
-  font-size: 0.76em;
-  font-weight: 700;
-  color: var(--gold-hi);
-  background: var(--emerald);
-  border: 1px solid var(--gold);
-  border-radius: 50%;
-  box-shadow: 0 1px 3px rgba(15, 61, 40, 0.35);
-}
-
-.level-card.is-cleared:hover:not(:disabled),
-.level-card.cleared:hover:not(:disabled) {
-  border-color: var(--emerald-hi);
-  box-shadow:
-    0 0 0 1px rgba(45, 138, 94, 0.36) inset,
-    0 6px 14px rgba(15, 61, 40, 0.24);
-}
-
-/* Current target folio: Vermilion highlight */
-.level-card.is-current,
-.level-card.current,
-.level-card.is-selected,
-.level-card[aria-current="true"],
-.level-card[aria-current="step"] {
-  border: 2px solid var(--vermilion);
-  background:
-    radial-gradient(ellipse at 50% 0%, rgba(223, 77, 54, 0.18), transparent 64%),
-    linear-gradient(180deg, #fff8f1 0%, #f3d7c3 100%);
-  box-shadow:
-    0 0 0 1.5px rgba(194, 54, 34, 0.42) inset,
-    0 0 14px var(--vermilion-glow),
-    0 4px 10px rgba(134, 32, 18, 0.22);
-}
-
-/* Vermilion corner ribbon dot indicating active target */
-.level-card.is-current::before,
-.level-card.current::before,
-.level-card.is-selected::before,
-.level-card[aria-current="true"]::before,
-.level-card[aria-current="step"]::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  border-radius: 2px 2px 0 0;
-  background: linear-gradient(90deg, var(--vermilion-deep), var(--vermilion-hi), var(--gold-hi), var(--vermilion-hi), var(--vermilion-deep));
-}
-
-.level-card.is-current:hover:not(:disabled),
-.level-card.current:hover:not(:disabled),
-.level-card.is-selected:hover:not(:disabled),
-.level-card[aria-current="true"]:hover:not(:disabled),
-.level-card[aria-current="step"]:hover:not(:disabled),
-.level-card.is-current:focus-visible:not(:disabled),
-.level-card.current:focus-visible:not(:disabled),
-.level-card.is-selected:focus-visible:not(:disabled) {
-  border-color: var(--vermilion-hi);
-  outline: 2px solid var(--vermilion);
-  outline-offset: 2px;
-}
-
-/* Locked folio: Dimmed disabled card */
-.level-card:disabled,
-.level-card.is-locked,
-.level-card.locked {
-  cursor: not-allowed;
-  opacity: 0.46;
-  filter: grayscale(0.55);
-  background: repeating-linear-gradient(
-    -45deg,
-    rgba(205, 186, 145, 0.42) 0px,
-    rgba(205, 186, 145, 0.42) 5px,
-    rgba(178, 158, 118, 0.32) 5px,
-    rgba(178, 158, 118, 0.32) 10px
-  );
-  border: 1.5px dashed rgba(91, 66, 42, 0.55);
-  box-shadow: none;
-  transform: none;
-}
-
-.level-card:disabled::after,
-.level-card.is-locked::after,
-.level-card.locked::after {
-  content: "🔒";
-  position: absolute;
-  top: 0.28em;
-  right: 0.34em;
-  font-size: 0.72em;
-  line-height: 1;
-  opacity: 0.72;
-  filter: grayscale(1);
-}
-
-.level-folio {
-  font-family: var(--font-display);
-  font-size: 1.4em;
-  font-weight: 700;
-  line-height: 1.05;
-  color: var(--lapis);
-  transition: color 140ms ease;
-}
-
-.level-card.is-cleared .level-folio,
-.level-card.cleared .level-folio {
-  color: var(--emerald-deep);
-}
-
-.level-card.is-current .level-folio,
-.level-card.current .level-folio,
-.level-card.is-selected .level-folio,
-.level-card[aria-current="true"] .level-folio,
-.level-card[aria-current="step"] .level-folio {
-  color: var(--vermilion-deep);
-}
-
-.level-card:disabled .level-folio,
-.level-card.is-locked .level-folio,
-.level-card.locked .level-folio {
-  color: var(--ink-soft);
-}
-
-.level-title {
-  font-size: 0.72em;
-  font-weight: 600;
-  line-height: 1.18;
-  color: var(--ink);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.level-meta {
-  font-family: var(--font-mono);
-  font-size: 0.64em;
-  color: var(--ink-soft);
-  min-height: 1.1em;
-}
-
-.level-card.is-current .level-meta,
-.level-card.current .level-meta,
-.level-card.is-selected .level-meta {
-  color: var(--vermilion-deep);
-  font-weight: 700;
-}
-
-.level-card.is-cleared .level-meta,
-.level-card.cleared .level-meta {
-  color: var(--emerald);
-  font-weight: 700;
-}
-
-/* --------------------------------------------------------------------------
-   Buttons & Action Rows
-   -------------------------------------------------------------------------- */
-
-.modal-actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 0.7em;
-  padding-top: 0.15em;
-}
-
-.btn {
-  appearance: none;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45em;
-  min-width: 9.2em;
-  padding: 0.55em 1.28em;
-  font-family: var(--font-display);
-  font-size: 0.94em;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  border-radius: 3px;
-  border: 1.5px solid var(--gold-deep);
-  transition: transform 110ms ease, filter 140ms ease, box-shadow 140ms ease;
-}
-
-.btn:hover,
-.btn:focus-visible {
-  filter: brightness(1.07);
-  transform: translateY(-1px);
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
-}
-
-.btn:active {
-  transform: translateY(0);
-}
-
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-  filter: grayscale(0.4);
-  transform: none;
-}
-
-.btn--primary,
-.btn-primary {
-  color: var(--parchment-hi);
-  background: linear-gradient(180deg, var(--lapis-hi) 0%, var(--lapis) 100%);
-  border-color: var(--lapis-deep);
-  box-shadow:
-    0 1px 0 rgba(242, 217, 130, 0.48) inset,
-    0 3px 8px rgba(15, 28, 56, 0.35);
-}
-
-.btn--emerald {
-  color: var(--gold-hi);
-  background: linear-gradient(180deg, var(--emerald-hi) 0%, var(--emerald) 100%);
-  border-color: var(--emerald-deep);
-  box-shadow:
-    0 1px 0 rgba(242, 217, 130, 0.52) inset,
-    0 3px 9px rgba(15, 61, 40, 0.38);
-}
-
-.btn--vermilion,
-.btn--crimson {
-  color: #fff5ef;
-  background: linear-gradient(180deg, var(--crimson-hi) 0%, var(--crimson) 100%);
-  border-color: var(--crimson-deep);
-  box-shadow:
-    0 1px 0 rgba(255, 214, 198, 0.38) inset,
-    0 3px 9px rgba(92, 16, 15, 0.36);
-}
-
-.btn--secondary,
-.btn-secondary {
-  color: var(--ink);
-  background: linear-gradient(180deg, #fcf4e2 0%, #e4cf9c 100%);
-  border-color: rgba(124, 86, 17, 0.78);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.8) inset,
-    0 2px 5px rgba(42, 27, 14, 0.16);
-}
-
-.btn--secondary:hover:not(:disabled),
-.btn-secondary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #fffaf0 0%, #edd9a8 100%);
-  border-color: var(--gold-deep);
-}
-
-.btn--ghost,
-.btn-ghost {
-  color: var(--ink-soft);
-  background: rgba(251, 244, 226, 0.24);
-  border-color: rgba(91, 66, 42, 0.42);
-  box-shadow: none;
-}
-
-.btn--ghost:hover:not(:disabled),
-.btn-ghost:hover:not(:disabled),
-.btn--ghost:focus-visible:not(:disabled),
-.btn-ghost:focus-visible:not(:disabled) {
-  color: var(--ink);
-  background: rgba(251, 244, 226, 0.72);
-  border-color: rgba(124, 86, 17, 0.7);
-  filter: none;
-  box-shadow: 0 2px 5px rgba(42, 27, 14, 0.12);
-}
-
-.btn[hidden] {
-  display: none;
-}
-
-/* --------------------------------------------------------------------------
-   Win / Try Again Result Panel
-   -------------------------------------------------------------------------- */
-
-.result-panel {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 0.72em;
-  padding: 0.95em 0.8em 0.65em;
-  border-radius: 4px;
-  border: 1px solid transparent;
-  transition: background 220ms ease, border-color 220ms ease;
-}
-
-.result-seal {
-  width: 3.6em;
-  height: 3.6em;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  font-family: var(--font-display);
-  font-size: 1.6em;
-  font-weight: 700;
-  color: var(--gold-hi);
-  border: 2.5px solid var(--gold);
-  background: radial-gradient(circle at 35% 30%, var(--lapis-hi), var(--lapis) 75%);
-  box-shadow:
-    0 0 0 3px rgba(251, 244, 226, 0.88) inset,
-    0 5px 15px rgba(20, 12, 6, 0.32);
-  transition: background 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
-}
-
-.result-heading {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.95em;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  color: var(--lapis);
-  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.85);
-}
-
-.result-subtitle {
-  margin: -0.35em 0 0;
-  max-width: 36em;
-  font-size: 0.96em;
-  font-style: italic;
-  color: var(--ink-soft);
-}
-
-.result-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(7.4em, 1fr));
-  gap: 0.7em;
-  width: min(100%, 31em);
-  margin-top: 0.18em;
-}
-
-.stat-tile {
-  padding: 0.54em 0.65em;
-  background: rgba(255, 251, 238, 0.78);
-  border: 1px solid rgba(124, 86, 17, 0.44);
-  border-radius: 4px;
-  transition: background 220ms ease, border-color 220ms ease;
-}
-
-.stat-label {
-  display: block;
-  font-family: var(--font-display);
-  font-size: 0.68em;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--ink-soft);
-}
-
-.stat-value {
-  display: block;
-  margin-top: 0.16em;
-  font-family: var(--font-mono);
-  font-size: 1.1em;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-/* --------------------------------------------------------------------------
-   Distinct Modal States: .modal-win (Emerald / Gold) & .modal-fail (Crimson)
-   Works whether applied to #modal-overlay, .manuscript-modal, or #view-result
-   (also mirrored onto data-outcome="win" | "lose" for seamless compatibility).
-   -------------------------------------------------------------------------- */
-
-/* --- VICTORY: Emerald & Gold --- */
-#modal-overlay.modal-win {
-  background: radial-gradient(circle at 50% 42%, rgba(20, 68, 44, 0.55), rgba(10, 20, 14, 0.84));
-}
-
-.manuscript-modal.modal-win,
-#modal-overlay.modal-win .manuscript-modal {
-  border-color: var(--gold);
-  background:
-    radial-gradient(ellipse at 50% 0%, rgba(242, 217, 130, 0.34), transparent 58%),
-    radial-gradient(ellipse at 18% 88%, rgba(45, 138, 94, 0.16), transparent 55%),
-    linear-gradient(165deg, #fdf8e7 0%, #f1e6c3 55%, #d9cb96 100%);
-  box-shadow:
-    0 0 0 1px rgba(255, 246, 200, 0.92) inset,
-    0 0 0 5px #d4c48a inset,
-    0 0 0 7px var(--emerald) inset,
-    0 0 36px var(--emerald-glow),
-    0 22px 54px rgba(6, 18, 12, 0.65);
-}
-
-.manuscript-modal.modal-win::before,
-#modal-overlay.modal-win .manuscript-modal::before {
-  height: 5px;
-  background: linear-gradient(90deg, var(--emerald-deep), var(--gold-hi), var(--emerald), var(--gold-hi), var(--emerald-deep));
-  opacity: 1;
-}
-
-.manuscript-modal.modal-win .corner,
-#modal-overlay.modal-win .corner {
-  border-color: var(--emerald);
-  opacity: 0.95;
-}
-
-.manuscript-modal.modal-win .drop-cap,
-#modal-overlay.modal-win .drop-cap {
-  background: radial-gradient(circle at 32% 28%, var(--emerald-hi), var(--emerald) 70%, var(--emerald-deep) 100%);
-  border-color: var(--gold-hi);
-  color: var(--gold-hi);
-}
-
-.modal-win .result-panel,
-#view-result[data-outcome="win"] .result-panel {
-  background:
-    radial-gradient(ellipse at 50% 20%, rgba(242, 217, 130, 0.24), transparent 68%),
-    var(--emerald-tint);
-  border-color: rgba(28, 102, 68, 0.34);
-}
-
-.modal-win .result-seal,
-#view-result[data-outcome="win"] .result-seal {
-  color: var(--gold-hi);
-  border-color: var(--gold-hi);
-  background: radial-gradient(circle at 34% 28%, var(--emerald-hi), var(--emerald) 66%, var(--emerald-deep) 100%);
-  box-shadow:
-    0 0 0 3px rgba(242, 217, 130, 0.72) inset,
-    0 0 22px rgba(201, 152, 44, 0.45),
-    0 6px 16px rgba(10, 40, 26, 0.4);
-}
-
-.modal-win .result-heading,
-#view-result[data-outcome="win"] .result-heading {
-  color: var(--emerald-deep);
-}
-
-.modal-win .stat-tile,
-#view-result[data-outcome="win"] .stat-tile {
-  background: rgba(252, 250, 238, 0.88);
-  border-color: rgba(201, 152, 44, 0.62);
-}
-
-.modal-win .stat-value,
-#view-result[data-outcome="win"] .stat-value {
-  color: var(--emerald-deep);
-}
-
-.modal-win #btn-next-level,
-#view-result[data-outcome="win"] #btn-next-level {
-  color: var(--gold-hi);
-  background: linear-gradient(180deg, var(--emerald-hi) 0%, var(--emerald) 100%);
-  border-color: var(--emerald-deep);
-  box-shadow:
-    0 1px 0 rgba(242, 217, 130, 0.56) inset,
-    0 0 14px rgba(201, 152, 44, 0.25),
-    0 3px 10px rgba(15, 61, 40, 0.4);
-}
-
-/* --- FAILURE: Crimson --- */
-#modal-overlay.modal-fail {
-  background: radial-gradient(circle at 50% 42%, rgba(92, 16, 15, 0.58), rgba(18, 6, 6, 0.86));
-}
-
-.manuscript-modal.modal-fail,
-#modal-overlay.modal-fail .manuscript-modal {
-  border-color: var(--crimson);
-  background:
-    radial-gradient(ellipse at 50% 0%, rgba(200, 50, 44, 0.16), transparent 58%),
-    radial-gradient(ellipse at 85% 92%, rgba(92, 16, 15, 0.18), transparent 54%),
-    linear-gradient(165deg, #fbf0e4 0%, #edd9c4 56%, #d5b49b 100%);
-  box-shadow:
-    0 0 0 1px rgba(255, 224, 212, 0.78) inset,
-    0 0 0 5px #d4b29c inset,
-    0 0 0 7px var(--crimson) inset,
-    0 0 36px var(--crimson-glow),
-    0 22px 54px rgba(24, 4, 4, 0.68);
-}
-
-.manuscript-modal.modal-fail::before,
-#modal-overlay.modal-fail .manuscript-modal::before {
-  height: 5px;
-  background: linear-gradient(90deg, var(--crimson-deep), var(--crimson-hi), #e89b72, var(--crimson-hi), var(--crimson-deep));
-  opacity: 1;
-}
-
-.manuscript-modal.modal-fail .corner,
-#modal-overlay.modal-fail .corner {
-  border-color: var(--crimson);
-  opacity: 0.96;
-}
-
-.manuscript-modal.modal-fail .drop-cap,
-#modal-overlay.modal-fail .drop-cap {
-  background: radial-gradient(circle at 32% 28%, var(--crimson-hi), var(--crimson) 70%, var(--crimson-deep) 100%);
-  border-color: #f0b59c;
-  color: #fff2ea;
-}
-
-.modal-fail .result-panel,
-#view-result[data-outcome="lose"] .result-panel {
-  background:
-    radial-gradient(ellipse at 50% 18%, rgba(200, 50, 44, 0.14), transparent 70%),
-    var(--crimson-tint);
-  border-color: rgba(150, 30, 27, 0.34);
-}
-
-.modal-fail .result-seal,
-#view-result[data-outcome="lose"] .result-seal {
-  color: #fff2ea;
-  border-color: #f0b59c;
-  background: radial-gradient(circle at 34% 28%, var(--crimson-hi), var(--crimson) 66%, var(--crimson-deep) 100%);
-  box-shadow:
-    0 0 0 3px rgba(255, 224, 212, 0.62) inset,
-    0 0 20px rgba(200, 50, 44, 0.42),
-    0 6px 16px rgba(64, 10, 10, 0.42);
-}
-
-.modal-fail .result-heading,
-#view-result[data-outcome="lose"] .result-heading {
-  color: var(--crimson-deep);
-}
-
-.modal-fail .stat-tile,
-#view-result[data-outcome="lose"] .stat-tile {
-  background: rgba(255, 246, 242, 0.86);
-  border-color: rgba(150, 30, 27, 0.4);
-}
-
-.modal-fail .stat-value,
-#view-result[data-outcome="lose"] .stat-value {
-  color: var(--crimson-deep);
-}
-
-.modal-fail #btn-retry,
-#view-result[data-outcome="lose"] #btn-retry {
-  color: #fff5ef;
-  background: linear-gradient(180deg, var(--crimson-hi) 0%, var(--crimson) 100%);
-  border-color: var(--crimson-deep);
-  box-shadow:
-    0 1px 0 rgba(255, 214, 198, 0.42) inset,
-    0 0 14px rgba(200, 50, 44, 0.28),
-    0 3px 10px rgba(92, 16, 15, 0.42);
-}
-
-/* --------------------------------------------------------------------------
-   Keyboard Shortcut <kbd> Badges & Compact Controls Strip
-   -------------------------------------------------------------------------- */
-
-kbd,
-.keycap {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.65em;
-  height: 1.62em;
-  padding: 0 0.4em;
-  text-align: center;
-  vertical-align: middle;
-  font-family: var(--font-mono);
-  font-size: 0.88em;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: 0.02em;
-  color: var(--ink);
-  background: linear-gradient(180deg, #fffef8 0%, #efe1be 62%, #e0c993 100%);
-  border: 1px solid rgba(102, 72, 16, 0.72);
-  border-bottom-width: 2.5px;
-  border-bottom-color: rgba(82, 56, 12, 0.85);
-  border-radius: 3.5px;
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.88) inset,
-    0 1px 2px rgba(38, 26, 16, 0.18);
-}
-
-/* Slightly recessed keycaps when placed inside dark primary buttons */
-.btn--primary kbd,
-.btn-primary kbd,
-.btn--emerald kbd,
-.btn--crimson kbd,
-.btn--vermilion kbd {
-  color: var(--parchment-hi);
-  background: rgba(255, 250, 236, 0.16);
-  border-color: rgba(255, 244, 214, 0.45);
-  border-bottom-color: rgba(16, 10, 6, 0.45);
-  box-shadow: none;
-  font-size: 0.78em;
-  height: 1.55em;
-  min-width: 1.55em;
-}
-
-.controls-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45em 1.05em;
-  padding-top: 0.65em;
-  border-top: 1px solid var(--ink-faint);
-  font-size: 0.78em;
-  color: var(--ink-soft);
-}
-
-.control-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28em;
-  white-space: nowrap;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* --------------------------------------------------------------------------
-   Small Viewport Refinements
-   -------------------------------------------------------------------------- */
-
-@media (max-width: 640px) {
-  .manuscript-modal {
-    padding: 0.95em 1.05em 0.8em;
-    gap: 0.6em;
+    var width = Math.max(8, Number(cfg.w !== undefined ? cfg.w : cfg.width) || 110);
+    var height = Math.max(8, Number(cfg.h !== undefined ? cfg.h : cfg.height) || 20);
+
+    var plat = {
+      id: cfg.id || null,
+      x: Number(cfg.x) || 0,
+      y: Number(cfg.y) || 0,
+      w: width,
+      h: height,
+      width: width,
+      height: height,
+      type: cfg.type || 'marginalia',
+      fading: true,
+      solidDuration: solidDuration,
+      warningDuration: warningDuration,
+      fadedDuration: fadedDuration,
+      ghostDuration: fadedDuration,
+      cycleDuration: solidDuration + warningDuration + fadedDuration,
+      phase: Number(cfg.phase !== undefined ? cfg.phase : cfg.offset) || 0,
+      timer: 0,
+      state: 'solid',
+      solid: true,
+      active: true,
+      warning: false,
+      countdown: 1,
+      progress: 1,
+      respawnProgress: 0,
+      /**
+       * Advance or set the ledge cycle.
+       * @param {number} [dtOrTime=0]
+       * @param {boolean} [isAbsolute=false]
+       */
+      update: function (dtOrTime, isAbsolute) {
+        return updateFading(this, dtOrTime, isAbsolute);
+      }
+    };
+
+    // Initialize derived state fields immediately
+    updateFading(plat, 0, false);
+    return plat;
   }
 
-  .level-title {
-    display: none;
+  /**
+   * Creates an interactive concentric astrolabe puzzle ring with rotating rim platforms
+   * and built-in bounding-box projection via getPlatformRect().
+   *
+   * Compatible with drawPuzzleRing(ctx, ring, time) in js/sprites.js.
+   *
+   * @param {Object} [config]
+   * @param {string|number} [config.id]
+   * @param {number} [config.x=640]
+   * @param {number} [config.y=190]
+   * @param {number} [config.radius=60]
+   * @param {number} [config.angle=0] - Starting rotation in radians (0 = keystone at 12 o'clock)
+   * @param {number} [config.targetAngle=0] - Target alignment angle in radians
+   * @param {number} [config.alignTolerance=0.14] - Allowed alignment error in radians
+   * @param {number} [config.speed=1.35] - Driven rotation speed multiplier
+   * @param {number} [config.autoSpeed=0] - Optional ambient angular drift (rad/s)
+   * @param {string|number|null} [config.coupledCapstan=null]
+   * @param {boolean} [config.autoLock=true] - Snap/lock when keystone hits top socket
+   * @param {string} [config.label='']
+   * @param {Array<Object>} [config.platforms=[]] - Rim platform definitions ({ angle, w, h, radiusOffset, fading?, ... })
+   * @returns {Object}
+   */
+  function createPuzzleRing(config) {
+    var cfg = config || {};
+    var radius = Math.max(28, Number(cfg.radius !== undefined ? cfg.radius : cfg.r) || 60);
+    var startAngle =
+      typeof cfg.angle === 'number'
+        ? cfg.angle
+        : typeof cfg.rotation === 'number'
+          ? cfg.rotation
+          : 0;
+
+    var rawPlatforms = Array.isArray(cfg.platforms)
+      ? cfg.platforms
+      : Array.isArray(cfg.rimPlatforms)
+        ? cfg.rimPlatforms
+        : [];
+
+    var platforms = rawPlatforms.map(function (p, idx) {
+      var pw = Math.max(8, Number(p.w !== undefined ? p.w : p.width) || 68);
+      var ph = Math.max(8, Number(p.h !== undefined ? p.h : p.height) || 16);
+      var plat = p.fading
+        ? makeFading(Object.assign({}, p, { w: pw, h: ph }))
+        : {
+            id: p.id !== undefined ? p.id : idx,
+            w: pw,
+            h: ph,
+            width: pw,
+            height: ph,
+            type: p.type || 'solid',
+            fading: false,
+            solid: true,
+            active: true,
+            state: 'solid'
+          };
+      plat.angle = Number(p.angle) || (idx * TWO_PI) / Math.max(1, rawPlatforms.length);
+      plat.radiusOffset = typeof p.radiusOffset === 'number' ? p.radiusOffset : 10;
+      plat.orbitRadius =
+        typeof p.orbitRadius === 'number' ? p.orbitRadius : radius + plat.radiusOffset;
+      return plat;
+    });
+
+    var ring = {
+      id: cfg.id !== undefined ? cfg.id : null,
+      x: Number(cfg.x) || 640,
+      y: Number(cfg.y) || 190,
+      radius: radius,
+      r: radius,
+      angle: startAngle,
+      rotation: startAngle,
+      prevAngle: startAngle,
+      targetAngle: Number(cfg.targetAngle) || 0,
+      alignTolerance: Math.max(0.03, Number(cfg.alignTolerance) || 0.14),
+      speed: typeof cfg.speed === 'number' ? cfg.speed : 1.35,
+      autoSpeed: Number(cfg.autoSpeed) || 0,
+      coupledCapstan: cfg.coupledCapstan !== undefined ? cfg.coupledCapstan : null,
+      autoLock: cfg.autoLock !== undefined ? Boolean(cfg.autoLock) : true,
+      aligned: Boolean(cfg.aligned),
+      locked: Boolean(cfg.locked),
+      solved: Boolean(cfg.solved),
+      label: cfg.label || '',
+      platforms: platforms,
+      rimPlatforms: platforms,
+
+      /**
+       * Checks whether the keystone seal currently lines up with the target socket.
+       * @returns {boolean}
+       */
+      isAligned: function () {
+        return Math.abs(shortestAngleDiff(this.angle, this.targetAngle)) <= this.alignTolerance;
+      },
+
+      /**
+       * Projects a single carried rim platform (by object or index) into world-space AABB.
+       * @param {Object|number} platformOrIndex
+       * @returns {Object|null}
+       */
+      getPlatformRect: function (platformOrIndex) {
+        return getPlatformRect(this, platformOrIndex);
+      },
+
+      /**
+       * Returns projected world-space AABBs for all carried rim platforms.
+       * @returns {Array<Object>}
+       */
+      getPlatformRects: function () {
+        var rects = [];
+        for (var i = 0; i < this.platforms.length; i++) {
+          var rect = getPlatformRect(this, this.platforms[i]);
+          if (rect) rects.push(rect);
+        }
+        return rects;
+      },
+
+      /**
+       * Writes live projected coordinates onto every rim platform so drawPuzzleRing()
+       * and collision queries share exact positions.
+       * @returns {Array<Object>}
+       */
+      syncPlatforms: function () {
+        var rects = [];
+        for (var i = 0; i < this.platforms.length; i++) {
+          var plat = this.platforms[i];
+          var prevX = typeof plat.x === 'number' ? plat.x : null;
+          var prevY = typeof plat.y === 'number' ? plat.y : null;
+          var rect = getPlatformRect(this, plat);
+          if (rect) {
+            plat.dx = prevX !== null ? rect.x - prevX : 0;
+            plat.dy = prevY !== null ? rect.y - prevY : 0;
+            plat.x = rect.x;
+            plat.y = rect.y;
+            plat.w = rect.w;
+            plat.h = rect.h;
+            plat.width = rect.w;
+            plat.height = rect.h;
+            rects.push(rect);
+          }
+        }
+        return rects;
+      },
+
+      /**
+       * Sets the ring angle deterministically (used by coupled capstan/barge sync).
+       * Unlike rotate(), does not permanently lock when autoLock is false, allowing
+       * the ring to unwind visibly when river current pushes an unsealed capstan back.
+       * @param {number} rad - Target world angle in radians
+       * @param {boolean} [lockWhenAligned] - Override autoLock behavior
+       * @returns {boolean} True if this update just transitioned into aligned state
+       */
+      setAngle: function (rad, lockWhenAligned) {
+        var nextAngle = Number(rad) || 0;
+        this.prevAngle = this.angle;
+        this.angle = nextAngle;
+        this.rotation = nextAngle;
+        this.deltaAngle = nextAngle - this.prevAngle;
+
+        var wasAligned = this.aligned;
+        this.aligned = this.isAligned();
+        var shouldLock =
+          lockWhenAligned !== undefined ? Boolean(lockWhenAligned) : this.autoLock;
+
+        if (this.aligned && shouldLock) {
+          this.locked = true;
+          this.solved = true;
+        } else if (!shouldLock) {
+          this.locked = Boolean(this.aligned && this.forceLocked);
+          this.solved = this.aligned;
+        }
+
+        this.syncPlatforms();
+        return this.aligned && !wasAligned;
+      },
+
+      /**
+       * Rotates the ring by delta radians (respecting lock state unless forced).
+       * @param {number} deltaRad
+       * @param {boolean} [force=false]
+       * @returns {boolean} True if this rotation just aligned/locked the ring
+       */
+      rotate: function (deltaRad, force) {
+        if (this.locked && !force) return false;
+        this.prevAngle = this.angle;
+        this.angle += Number(deltaRad) || 0;
+        this.rotation = this.angle;
+
+        var wasAligned = this.aligned;
+        this.aligned = this.isAligned();
+        var justAligned = this.aligned && !wasAligned;
+
+        if (this.aligned && this.autoLock && !force) {
+          this.angle = this.targetAngle;
+          this.rotation = this.targetAngle;
+          this.locked = true;
+          this.solved = true;
+        }
+
+        this.syncPlatforms();
+        return justAligned;
+      },
+
+      /**
+       * Updates optional ambient rotation and any fading rim platforms.
+       * @param {number} dt - Delta seconds
+       */
+      update: function (dt) {
+        var delta = Number(dt) || 0;
+        if (!this.locked && this.autoSpeed !== 0) {
+          this.rotate(this.autoSpeed * delta, false);
+        }
+        for (var i = 0; i < this.platforms.length; i++) {
+          if (this.platforms[i] && typeof this.platforms[i].update === 'function') {
+            this.platforms[i].update(delta, false);
+          }
+        }
+        this.syncPlatforms();
+      }
+    };
+
+    // Perform initial projection so rim platforms have valid x/y/w/h right away
+    ring.aligned = ring.isAligned();
+    ring.syncPlatforms();
+
+    return ring;
   }
 
-  .level-card {
-    min-height: 3.8em;
+  /**
+   * Computes normalized haul progress [0..1] for a barge moving from startX toward targetX.
+   * @param {Object} barge
+   * @returns {number}
+   */
+  function getBargeProgress(barge) {
+    if (!barge) return 0;
+    var startX = typeof barge.startX === 'number' ? barge.startX : barge.x;
+    var targetX = typeof barge.targetX === 'number' ? barge.targetX : startX;
+    var span = targetX - startX;
+    if (Math.abs(span) < 0.001) return barge.docked ? 1 : 0;
+    var raw = (barge.x - startX) / span;
+    var clamped = Math.max(0, Math.min(1, raw));
+    barge.progress = clamped;
+    return clamped;
   }
 
-  .result-stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.45em;
+  /**
+   * Recomputes every coupled puzzle ring's exact rotational angle from live
+   * barge/capstan progress (deterministic momentum summing, including unwind
+   * whenever river current pushes an unsealed capstan back).
+   *
+   * Also refreshes level.couplings visual states (active, direction, tension)
+   * for drawGearCoupling().
+   *
+   * @param {Object} level
+   * @returns {Object} The updated level
+   */
+  function syncCouplings(level) {
+    if (!level) return level;
+
+    var bargesById = {};
+    var capstansById = {};
+    var ringsById = {};
+    var i;
+
+    var barges = Array.isArray(level.barges) ? level.barges : [];
+    for (i = 0; i < barges.length; i++) {
+      var b = barges[i];
+      getBargeProgress(b);
+      if (b.id !== undefined && b.id !== null) bargesById[b.id] = b;
+    }
+
+    var capstans = Array.isArray(level.capstans) ? level.capstans : [];
+    for (i = 0; i < capstans.length; i++) {
+      var c = capstans[i];
+      if (c.id !== undefined && c.id !== null) capstansById[c.id] = c;
+    }
+
+    var rings = Array.isArray(level.rings) ? level.rings : [];
+    for (i = 0; i < rings.length; i++) {
+      var r = rings[i];
+      if (r.id !== undefined && r.id !== null) ringsById[r.id] = r;
+    }
+
+    // First pass: direct rings driven by one or more barges/capstans
+    for (i = 0; i < rings.length; i++) {
+      var ring = rings[i];
+      if (ring.differential) continue;
+      if (!Array.isArray(ring.sources) || ring.sources.length === 0) continue;
+
+      var weightedSum = 0;
+      var totalWeight = 0;
+      for (var s = 0; s < ring.sources.length; s++) {
+        var src = ring.sources[s];
+        var w = typeof src.weight === 'number' ? src.weight : 1;
+        var p = 0;
+        if (src.bargeId !== undefined && bargesById[src.bargeId]) {
+          p = bargesById[src.bargeId].progress || 0;
+        } else if (src.capstanId !== undefined && capstansById[src.capstanId]) {
+          p = Math.max(0, Math.min(1, Number(capstansById[src.capstanId].progress) || 0));
+        }
+        weightedSum += p * w;
+        totalWeight += w;
+      }
+
+      var norm = totalWeight > 0 ? weightedSum / totalWeight : 0;
+      var startOff = typeof ring.startOffset === 'number' ? ring.startOffset : Math.PI;
+      var targetAng = Number(ring.targetAngle) || 0;
+      // At norm=0 ring sits at targetAngle + startOffset; at norm=1 ring snaps to targetAngle (0 = zenith)
+      var nextAngle = targetAng + (1 - norm) * startOff;
+      var allDocked = norm >= 0.995;
+
+      ring.momentumProgress = norm;
+      ring.setAngle(nextAngle, allDocked);
+      if (allDocked) {
+        ring.aligned = true;
+        ring.locked = true;
+        ring.solved = true;
+      } else {
+        ring.locked = false;
+        ring.solved = false;
+      }
+    }
+
+    // Second pass: differential rings (e.g. R2 summing momentum across R1/R3 or all three barges)
+    for (i = 0; i < rings.length; i++) {
+      var dRing = rings[i];
+      if (!dRing.differential || !Array.isArray(dRing.sources) || dRing.sources.length === 0) {
+        continue;
+      }
+
+      var dWeighted = 0;
+      var dTotal = 0;
+      var dDelta = 0;
+      for (var ds = 0; ds < dRing.sources.length; ds++) {
+        var dSrc = dRing.sources[ds];
+        var dw = typeof dSrc.weight === 'number' ? dSrc.weight : 1;
+        var dp = 0;
+        if (dSrc.ringId !== undefined && ringsById[dSrc.ringId]) {
+          dp = ringsById[dSrc.ringId].momentumProgress || 0;
+          dDelta += (ringsById[dSrc.ringId].deltaAngle || 0) * dw;
+        } else if (dSrc.bargeId !== undefined && bargesById[dSrc.bargeId]) {
+          dp = bargesById[dSrc.bargeId].progress || 0;
+        } else if (dSrc.capstanId !== undefined && capstansById[dSrc.capstanId]) {
+          dp = Math.max(0, Math.min(1, Number(capstansById[dSrc.capstanId].progress) || 0));
+        }
+        dWeighted += dp * dw;
+        dTotal += dw;
+      }
+
+      var dNorm = dTotal > 0 ? dWeighted / dTotal : 0;
+      var dStartOff = typeof dRing.startOffset === 'number' ? dRing.startOffset : Math.PI * 1.5;
+      var dTargetAng = Number(dRing.targetAngle) || 0;
+      var dAngle = dTargetAng + (1 - dNorm) * dStartOff;
+      var dDocked = dNorm >= 0.995;
+
+      dRing.momentumProgress = dNorm;
+      dRing.summedDelta = dDelta;
+      dRing.setAngle(dAngle, dDocked);
+      if (dDocked) {
+        dRing.aligned = true;
+        dRing.locked = true;
+        dRing.solved = true;
+      } else {
+        dRing.locked = false;
+        dRing.solved = false;
+      }
+    }
+
+    // Update visual coupling descriptors for drawGearCoupling()
+    var couplings = Array.isArray(level.couplings) ? level.couplings : [];
+    for (i = 0; i < couplings.length; i++) {
+      var cp = couplings[i];
+      var srcRing = cp.fromRingId !== undefined ? ringsById[cp.fromRingId] : null;
+      var dstRing = cp.toRingId !== undefined ? ringsById[cp.toRingId] : null;
+      var srcBarge = cp.bargeId !== undefined ? bargesById[cp.bargeId] : null;
+      var srcCap = cp.capstanId !== undefined ? capstansById[cp.capstanId] : null;
+
+      var unwinding = false;
+      var energizing = false;
+      if (srcCap && (srcCap.turning || srcCap.cranking)) energizing = true;
+      if (srcCap && srcCap.unwinding) unwinding = true;
+      if (srcBarge && srcBarge.vx !== undefined) {
+        var haulDir = (srcBarge.targetX - srcBarge.startX) >= 0 ? 1 : -1;
+        if (srcBarge.vx * haulDir < -1.5) unwinding = true;
+        else if (srcBarge.vx * haulDir > 1.5) energizing = true;
+      }
+      if (srcRing && Math.abs(srcRing.deltaAngle || 0) > 0.0005) {
+        if ((srcRing.momentumProgress || 0) < 0.99 && (srcRing.deltaAngle * (srcRing.startOffset > 0 ? 1 : -1)) > 0) {
+          unwinding = true;
+        } else {
+          energizing = true;
+        }
+      }
+
+      cp.active = energizing || unwinding || Boolean((dstRing && dstRing.aligned) || (srcBarge && srcBarge.docked));
+      cp.direction = unwinding ? -1 : 1;
+      cp.tension = unwinding ? 0.92 : energizing ? 0.65 : 0.18;
+    }
+
+    return level;
   }
-}
+
+  /**
+   * Resolves a level metadata entry from an index, id, or meta object.
+   * @param {number|Object} [metaOrIndex=0]
+   * @returns {Object}
+   */
+  function resolveMeta(metaOrIndex) {
+    if (typeof metaOrIndex === 'object' && metaOrIndex !== null) {
+      return metaOrIndex;
+    }
+    var idx = Math.max(0, Math.min(LEVEL_META.length - 1, Math.floor(Number(metaOrIndex) || 0)));
+    return LEVEL_META[idx];
+  }
+
+  /**
+   * Builds a standard single-screen (1280×720) two-capstan folio level.
+   * Supports 1–2 barges, 0–2 overhead coupled brass puzzle rings with carried
+   * rim platforms, optional fading marginalia ink ledges, and ink hazards.
+   *
+   * Coupled rings rotate deterministically from linked capstan/barge progress:
+   * turning pulls rings into zenith alignment (0 rad); current pushing back an
+   * unsealed capstan unwinds the coupled ring(s) visibly.
+   *
+   * @param {number|Object} [metaOrIndex=0]
+   * @param {Object} [options]
+   * @returns {Object} Complete level definition ready for game.js & sprites.js
+   */
+  function buildStandardTwoCapstan(metaOrIndex, options) {
+    var meta = resolveMeta(metaOrIndex);
+    var opts = options || {};
+    var idx = typeof meta.index === 'number' ? meta.index : 0;
+    var twoBarges = Boolean(opts.twoBarges || meta.bargeCount >= 2);
+    var ringCount =
+      typeof opts.ringCount === 'number' ? opts.ringCount : Math.min(2, meta.ringCount || 0);
+
+    var canals = [
+      {
+        id: 'canal-main',
+        x: 240,
+        y: 556,
+        w: 800,
+        h: 112,
+        current: meta.currentStrength || 26,
+        flow: 1,
+        dir: 1,
+        surgeInterval: meta.surgeInterval || 0,
+        surgeStrength: meta.surgeStrength || 0,
+        surge: 0
+      }
+    ];
+
+    var barges = [
+      {
+        id: 'B1',
+        x: 780,
+        y: 526,
+        w: 174,
+        h: 52,
+        startX: 780,
+        targetX: 292,
+        haulDir: -1,
+        vx: 0,
+        progress: 0,
+        docked: false,
+        bowSide: 'left',
+        capstanIds: twoBarges ? ['C1'] : ['C1', 'C2'],
+        canalId: 'canal-main'
+      }
+    ];
+
+    var moorings = [
+      {
+        id: 'M1',
+        bargeId: 'B1',
+        x: 288,
+        y: 520,
+        w: 72,
+        tolerance: 34,
+        docked: false
+      }
+    ];
+
+    if (twoBarges) {
+      // Secondary elevated upper aqueduct lane for dual-barge folios
+      canals.push({
+        id: 'canal-upper',
+        x: 420,
+        y: 356,
+        w: 440,
+        h: 64,
+        current: Math.round((meta.currentStrength || 36) * 0.85),
+        flow: -1,
+        dir: -1,
+        surgeInterval: meta.surgeInterval || 0,
+        surgeStrength: Math.round((meta.surgeStrength || 20) * 0.85),
+        surge: 0
+      });
+      barges.push({
+        id: 'B2',
+        x: 462,
+        y: 326,
+        w: 146,
+        h: 44,
+        startX: 462,
+        targetX: 684,
+        haulDir: 1,
+        vx: 0,
+        progress: 0,
+        docked: false,
+        bowSide: 'right',
+        capstanIds: ['C2'],
+        canalId: 'canal-upper'
+      });
+      moorings.push({
+        id: 'M2',
+        bargeId: 'B2',
+        x: 822,
+        y: 344,
+        w: 66,
+        tolerance: 34,
+        docked: false
+      });
+    }
+
+    var capstans = [
+      {
+        id: 'C1',
+        x: 152,
+        y: 466,
+        baseY: 520,
+        radius: 34,
+        angle: 0,
+        progress: 0,
+        turning: false,
+        unwinding: false,
+        locked: false,
+        sealed: false,
+        sealLocked: false,
+        tension: 0.25,
+        bargeId: 'B1',
+        barge: barges[0],
+        haulRate: 0.24,
+        promptText: 'Crank B1'
+      },
+      {
+        id: 'C2',
+        x: 1128,
+        y: 466,
+        baseY: 520,
+        radius: 34,
+        angle: 0,
+        progress: 0,
+        turning: false,
+        unwinding: false,
+        locked: false,
+        sealed: false,
+        sealLocked: false,
+        tension: 0.25,
+        bargeId: twoBarges ? 'B2' : 'B1',
+        barge: twoBarges ? barges[1] : barges[0],
+        haulRate: 0.22,
+        promptText: twoBarges ? 'Crank B2' : 'Assist Winch'
+      }
+    ];
+
+    // Base solid masonry quays + stepped upper access ledges
+    var platforms = [
+      { id: 'quay-left', x: 52, y: 520, w: 192, h: 148, type: 'solid' },
+      { id: 'quay-right', x: 1036, y: 520, w: 192, h: 148, type: 'solid' },
+      { id: 'step-left', x: 184, y: 424, w: 148, h: 24, type: 'solid' },
+      { id: 'step-right', x: 948, y: 424, w: 148, h: 24, type: 'solid' }
+    ];
+
+    // Middle bridge platforms (swap to cycling fading marginalia ledges on Folios III+)
+    if (meta.hasFadingLedges) {
+      var solidDur = Math.max(1.8, 3.0 - idx * 0.12);
+      var warnDur = Math.max(0.85, 1.3 - idx * 0.04);
+      var fadedDur = Math.min(2.2, 1.5 + idx * 0.08);
+      platforms.push(
+        makeFading({
+          id: 'fade-mid-l',
+          x: 378,
+          y: 432,
+          w: 132,
+          h: 22,
+          solidDuration: solidDur,
+          warningDuration: warnDur,
+          fadedDuration: fadedDur,
+          phase: 0
+        }),
+        makeFading({
+          id: 'fade-mid-c',
+          x: 574,
+          y: 386,
+          w: 132,
+          h: 22,
+          solidDuration: solidDur,
+          warningDuration: warnDur,
+          fadedDuration: fadedDur,
+          phase: 1.6
+        }),
+        makeFading({
+          id: 'fade-mid-r',
+          x: 770,
+          y: 432,
+          w: 132,
+          h: 22,
+          solidDuration: solidDur,
+          warningDuration: warnDur,
+          fadedDuration: fadedDur,
+          phase: 3.1
+        })
+      );
+    } else {
+      platforms.push(
+        { id: 'mid-l', x: 384, y: 438, w: 146, h: 24, type: 'solid' },
+        { id: 'mid-c', x: 568, y: 394, w: 144, h: 24, type: 'solid' },
+        { id: 'mid-r', x: 750, y: 438, w: 146, h: 24, type: 'solid' }
+      );
+    }
+
+    // Coupled overhead astrolabe puzzle rings
+    var rings = [];
+    var couplings = [];
+
+    if (ringCount === 1) {
+      var r1 = createPuzzleRing({
+        id: 'R1',
+        x: 640,
+        y: 196,
+        radius: 62,
+        angle: -Math.PI,
+        targetAngle: 0,
+        alignTolerance: 0.14,
+        autoLock: false,
+        label: 'Ring I · B1',
+        platforms: [
+          { id: 'r1-p1', angle: 0, w: 74, h: 16, radiusOffset: 14 },
+          { id: 'r1-p2', angle: Math.PI, w: 74, h: 16, radiusOffset: 14 }
+        ]
+      });
+      r1.startOffset = -Math.PI;
+      r1.sources = [{ bargeId: 'B1', capstanId: 'C1', weight: 1 }];
+      rings.push(r1);
+
+      couplings.push(
+        {
+          id: 'cp-c1-r1',
+          from: { x: capstans[0].x, y: capstans[0].y },
+          to: { x: r1.x - r1.radius, y: r1.y + 8 },
+          capstanId: 'C1',
+          bargeId: 'B1',
+          toRingId: 'R1',
+          label: 'C1 → R1'
+        },
+        {
+          id: 'cp-c2-r1',
+          from: { x: capstans[1].x, y: capstans[1].y },
+          to: { x: r1.x + r1.radius, y: r1.y + 8 },
+          capstanId: 'C2',
+          bargeId: twoBarges ? 'B2' : 'B1',
+          toRingId: 'R1',
+          label: 'C2 → R1'
+        }
+      );
+    } else if (ringCount >= 2) {
+      var ra = createPuzzleRing({
+        id: 'R1',
+        x: 430,
+        y: 192,
+        radius: 56,
+        angle: -Math.PI,
+        targetAngle: 0,
+        alignTolerance: 0.14,
+        autoLock: false,
+        label: 'Ring I · C1',
+        platforms: [
+          { id: 'r1-p1', angle: 0, w: 68, h: 16, radiusOffset: 14 }
+        ]
+      });
+      ra.startOffset = -Math.PI;
+      ra.sources = [{ bargeId: 'B1', capstanId: 'C1', weight: 1 }];
+
+      var rb = createPuzzleRing({
+        id: 'R2',
+        x: 850,
+        y: 192,
+        radius: 56,
+        angle: Math.PI,
+        targetAngle: 0,
+        alignTolerance: 0.14,
+        autoLock: false,
+        differential: !twoBarges,
+        label: twoBarges ? 'Ring II · C2' : 'Ring II · Σ',
+        platforms: [
+          { id: 'r2-p1', angle: 0, w: 68, h: 16, radiusOffset: 14 }
+        ]
+      });
+      rb.startOffset = Math.PI;
+      rb.sources = twoBarges
+        ? [{ bargeId: 'B2', capstanId: 'C2', weight: 1 }]
+        : [
+            { ringId: 'R1', weight: 0.5 },
+            { capstanId: 'C2', weight: 0.5 }
+          ];
+
+      rings.push(ra, rb);
+
+      couplings.push(
+        {
+          id: 'cp-c1-r1',
+          from: { x: capstans[0].x, y: capstans[0].y },
+          to: { x: ra.x - ra.radius, y: ra.y + 8 },
+          capstanId: 'C1',
+          bargeId: 'B1',
+          toRingId: 'R1',
+          label: 'C1 → R1'
+        },
+        {
+          id: 'cp-c2-r2',
+          from: { x: capstans[1].x, y: capstans[1].y },
+          to: { x: rb.x + rb.radius, y: rb.y + 8 },
+          capstanId: 'C2',
+          bargeId: twoBarges ? 'B2' : 'B1',
+          toRingId: 'R2',
+          label: 'C2 → R2'
+        },
+        {
+          id: 'cp-r1-r2',
+          from: { x: ra.x + ra.radius, y: ra.y },
+          to: { x: rb.x - rb.radius, y: rb.y },
+          fromRingId: 'R1',
+          toRingId: 'R2',
+          label: '1:1'
+        }
+      );
+    }
+
+    // Progressive patrolling ink serpents & pulsing ink wisps
+    var hazards = [];
+    var hCount = typeof opts.hazardCount === 'number' ? opts.hazardCount : meta.hazardCount || 0;
+    if (hCount >= 1) {
+      hazards.push({
+        id: 'H1',
+        type: 'serpent',
+        x: 610,
+        y: 368,
+        w: 64,
+        h: 24,
+        minX: 548,
+        maxX: 716,
+        vx: 58 + idx * 5,
+        dir: 1,
+        phase: 0
+      });
+    }
+    if (hCount >= 2) {
+      hazards.push({
+        id: 'H2',
+        type: 'wisp',
+        x: 342,
+        y: 320,
+        r: 17,
+        baseX: 342,
+        baseY: 320,
+        ampX: 0,
+        ampY: 54,
+        speed: 1.5,
+        phase: 1.1
+      });
+    }
+    if (hCount >= 3) {
+      hazards.push({
+        id: 'H3',
+        type: 'wisp',
+        x: 938,
+        y: 320,
+        r: 17,
+        baseX: 938,
+        baseY: 320,
+        ampX: 0,
+        ampY: 54,
+        speed: 1.65,
+        phase: 2.7
+      });
+    }
+
+    var level = {
+      width: 1280,
+      height: 720,
+      meta: meta,
+      layout: 'standard-two-capstan',
+      spawn: { x: 98, y: 468 },
+      platforms: platforms,
+      canals: canals,
+      barges: barges,
+      moorings: moorings,
+      capstans: capstans,
+      rings: rings,
+      couplings: couplings,
+      hazards: hazards,
+      syncCouplings: function () {
+        return syncCouplings(this);
+      },
+      getAllPlatformRects: function () {
+        var list = [];
+        for (var p = 0; p < this.platforms.length; p++) {
+          list.push(getPlatformRect(this.platforms[p]));
+        }
+        for (var rg = 0; rg < this.rings.length; rg++) {
+          var ringRects = this.rings[rg].getPlatformRects();
+          for (var rr = 0; rr < ringRects.length; rr++) {
+            list.push(ringRects[rr]);
+          }
+        }
+        return list;
+      }
+    };
+
+    syncCouplings(level);
+    return level;
+  }
+
+  /**
+   * Builds a grand three-tier aqueduct finale folio (1280×720) with:
+   * - Three coupled capstans (C1, C2, C3) and three gilded barges (B1, B2, B3)
+   * - Three top astrolabe puzzle rings (R1, R2, R3) with carried rim platforms
+   *   where central differential ring R2 deterministically sums rotational
+   *   momentum across R1, B2, and R3 (all three barges!) so every ring aligns
+   *   at 12 o'clock exactly when all barges dock, and unwinds visibly whenever
+   *   current pushes any unsealed capstan back.
+   *
+   * @param {number|Object} [metaOrIndex=9]
+   * @param {Object} [options]
+   * @returns {Object} Complete level definition ready for game.js & sprites.js
+   */
+  function buildTripleAqueduct(metaOrIndex, options) {
+    var meta = resolveMeta(metaOrIndex !== undefined ? metaOrIndex : 9);
+    var opts = options || {};
+    var idx = typeof meta.index === 'number' ? meta.index : 9;
+    var baseCurrent = meta.currentStrength || 52;
+
+    /* Three aqueduct river channels */
+    var canals = [
+      {
+        id: 'canal-west',
+        x: 164,
+        y: 572,
+        w: 444,
+        h: 98,
+        current: baseCurrent,
+        flow: 1,
+        dir: 1,
+        surgeInterval: meta.surgeInterval || 4.8,
+        surgeStrength: meta.surgeStrength || 36,
+        surge: 0
+      },
+      {
+        id: 'canal-center',
+        x: 416,
+        y: 368,
+        w: 448,
+        h: 66,
+        current: Math.round(baseCurrent * 0.92),
+        flow: 1,
+        dir: 1,
+        surgeInterval: (meta.surgeInterval || 4.8) * 1.12,
+        surgeStrength: Math.round((meta.surgeStrength || 36) * 0.9),
+        surge: 0
+      },
+      {
+        id: 'canal-east',
+        x: 672,
+        y: 572,
+        w: 444,
+        h: 98,
+        current: baseCurrent,
+        flow: -1,
+        dir: -1,
+        surgeInterval: (meta.surgeInterval || 4.8) * 0.95,
+        surgeStrength: meta.surgeStrength || 36,
+        surge: 0
+      }
+    ];
+
+    /* Three gilded cargo barges */
+    var barges = [
+      {
+        id: 'B1',
+        x: 412,
+        y: 542,
+        w: 154,
+        h: 48,
+        startX: 412,
+        targetX: 204,
+        haulDir: -1,
+        vx: 0,
+        progress: 0,
+        docked: false,
+        bowSide: 'left',
+        capstanIds: ['C1'],
+        canalId: 'canal-west'
+      },
+      {
+        id: 'B2',
+        x: 668,
+        y: 338,
+        w: 148,
+        h: 44,
+        startX: 668,
+        targetX: 454,
+        haulDir: -1,
+        vx: 0,
+        progress: 0,
+        docked: false,
+        bowSide: 'left',
+        capstanIds: ['C2'],
+        canalId: 'canal-center'
+      },
+      {
+        id: 'B3',
+        x: 716,
+        y: 542,
+        w: 154,
+        h: 48,
+        startX: 716,
+        targetX: 924,
+        haulDir: 1,
+        vx: 0,
+        progress: 0,
+        docked: false,
+        bowSide: 'right',
+        capstanIds: ['C3'],
+        canalId: 'canal-east'
+      }
+    ];
+
+    /* Three mooring target pier posts */
+    var moorings = [
+      { id: 'M1', bargeId: 'B1', x: 192, y: 534, w: 66, tolerance: 32, docked: false },
+      { id: 'M2', bargeId: 'B2', x: 444, y: 344, w: 64, tolerance: 32, docked: false },
+      { id: 'M3', bargeId: 'B3', x: 1088, y: 534, w: 66, tolerance: 32, docked: false }
+    ];
+
+    /* Three crimson-sealed capstans (Left Quay, Central Upper Deck, Right Quay) */
+    var capstans = [
+      {
+        id: 'C1',
+        x: 104,
+        y: 480,
+        baseY: 534,
+        radius: 32,
+        angle: 0,
+        progress: 0,
+        turning: false,
+        unwinding: false,
+        locked: false,
+        sealed: false,
+        sealLocked: false,
+        tension: 0.25,
+        bargeId: 'B1',
+        barge: barges[0],
+        haulRate: 0.25,
+        promptText: 'Crank I'
+      },
+      {
+        id: 'C2',
+        x: 364,
+        y: 290,
+        baseY: 344,
+        radius: 30,
+        angle: 0,
+        progress: 0,
+        turning: false,
+        unwinding: false,
+        locked: false,
+        sealed: false,
+        sealLocked: false,
+        tension: 0.25,
+        bargeId: 'B2',
+        barge: barges[1],
+        haulRate: 0.25,
+        promptText: 'Crank II'
+      },
+      {
+        id: 'C3',
+        x: 1176,
+        y: 480,
+        baseY: 534,
+        radius: 32,
+        angle: 0,
+        progress: 0,
+        turning: false,
+        unwinding: false,
+        locked: false,
+        sealed: false,
+        sealLocked: false,
+        tension: 0.25,
+        bargeId: 'B3',
+        barge: barges[2],
+        haulRate: 0.25,
+        promptText: 'Crank III'
+      }
+    ];
+
+    /* Solid quays + fading marginalia aqueduct bridges */
+    var solidDur = Math.max(1.7, 2.5 - (idx - 8) * 0.2);
+    var warnDur = Math.max(0.8, 1.1 - (idx - 8) * 0.08);
+    var fadedDur = 1.65;
+
+    var platforms = [
+      // Ground quays & central pier dividing lower west/east canals
+      { id: 'quay-west', x: 40, y: 534, w: 128, h: 136, type: 'solid' },
+      { id: 'pier-center', x: 604, y: 534, w: 72, h: 136, type: 'solid' },
+      { id: 'quay-east', x: 1112, y: 534, w: 128, h: 136, type: 'solid' },
+
+      // Central upper aqueduct capstan deck
+      { id: 'deck-c2', x: 306, y: 344, w: 124, h: 24, type: 'solid' },
+      { id: 'deck-east-step', x: 858, y: 344, w: 116, h: 24, type: 'solid' },
+
+      // Stepped solid flanks
+      { id: 'step-west', x: 162, y: 426, w: 112, h: 22, type: 'solid' },
+      { id: 'step-east', x: 1006, y: 426, w: 112, h: 22, type: 'solid' },
+
+      // Cycling fading marginalia ink bridges connecting the tiers
+      makeFading({
+        id: 'fade-west-bridge',
+        x: 342,
+        y: 454,
+        w: 114,
+        h: 20,
+        solidDuration: solidDur,
+        warningDuration: warnDur,
+        fadedDuration: fadedDur,
+        phase: 0
+      }),
+      makeFading({
+        id: 'fade-center-low',
+        x: 583,
+        y: 468,
+        w: 114,
+        h: 20,
+        solidDuration: solidDur,
+        warningDuration: warnDur,
+        fadedDuration: fadedDur,
+        phase: 1.4
+      }),
+      makeFading({
+        id: 'fade-east-bridge',
+        x: 824,
+        y: 454,
+        w: 114,
+        h: 20,
+        solidDuration: solidDur,
+        warningDuration: warnDur,
+        fadedDuration: fadedDur,
+        phase: 2.8
+      })
+    ];
+
+    /* Three concentric overhead astrolabe puzzle rings:
+       R1 <- B1/C1
+       R2 <- differential sum across R1, B2/C2, and R3 (all three barges!)
+       R3 <- B3/C3 */
+    var r1 = createPuzzleRing({
+      id: 'R1',
+      x: 330,
+      y: 170,
+      radius: 54,
+      angle: -Math.PI,
+      targetAngle: 0,
+      alignTolerance: 0.14,
+      autoLock: false,
+      label: 'R1 · B1',
+      platforms: [
+        { id: 'r1-p1', angle: 0, w: 66, h: 16, radiusOffset: 13 }
+      ]
+    });
+    r1.startOffset = -Math.PI;
+    r1.sources = [{ bargeId: 'B1', capstanId: 'C1', weight: 1 }];
+
+    var r3 = createPuzzleRing({
+      id: 'R3',
+      x: 950,
+      y: 170,
+      radius: 54,
+      angle: Math.PI,
+      targetAngle: 0,
+      alignTolerance: 0.14,
+      autoLock: false,
+      label: 'R3 · B3',
+      platforms: [
+        { id: 'r3-p1', angle: 0, w: 66, h: 16, radiusOffset: 13 }
+      ]
+    });
+    r3.startOffset = Math.PI;
+    r3.sources = [{ bargeId: 'B3', capstanId: 'C3', weight: 1 }];
+
+    var r2 = createPuzzleRing({
+      id: 'R2',
+      x: 640,
+      y: 158,
+      radius: 66,
+      angle: Math.PI * 1.5,
+      targetAngle: 0,
+      alignTolerance: 0.14,
+      autoLock: false,
+      differential: true,
+      label: 'R2 · Σ(R1·B2·R3)',
+      platforms: [
+        { id: 'r2-p1', angle: 0, w: 72, h: 16, radiusOffset: 14 },
+        { id: 'r2-p2', angle: Math.PI, w: 72, h: 16, radiusOffset: 14 }
+      ]
+    });
+    r2.startOffset = Math.PI * 1.5;
+    r2.sources = [
+      { ringId: 'R1', weight: 0.34 },
+      { bargeId: 'B2', capstanId: 'C2', weight: 0.32 },
+      { ringId: 'R3', weight: 0.34 }
+    ];
+
+    var rings = [r1, r2, r3];
+
+    /* Dashed animated momentum couplings linking capstans, outer rings, and differential R2 */
+    var couplings = [
+      {
+        id: 'cp-c1-r1',
+        from: { x: capstans[0].x, y: capstans[0].y },
+        to: { x: r1.x - r1.radius, y: r1.y + 8 },
+        capstanId: 'C1',
+        bargeId: 'B1',
+        toRingId: 'R1',
+        label: 'C1 → R1'
+      },
+      {
+        id: 'cp-c3-r3',
+        from: { x: capstans[2].x, y: capstans[2].y },
+        to: { x: r3.x + r3.radius, y: r3.y + 8 },
+        capstanId: 'C3',
+        bargeId: 'B3',
+        toRingId: 'R3',
+        label: 'C3 → R3'
+      },
+      {
+        id: 'cp-r1-r2',
+        from: { x: r1.x + r1.radius, y: r1.y },
+        to: { x: r2.x - r2.radius, y: r2.y },
+        fromRingId: 'R1',
+        toRingId: 'R2',
+        label: 'Σ 34%'
+      },
+      {
+        id: 'cp-c2-r2',
+        from: { x: capstans[1].x, y: capstans[1].y },
+        to: { x: r2.x - 16, y: r2.y + r2.radius },
+        capstanId: 'C2',
+        bargeId: 'B2',
+        toRingId: 'R2',
+        label: 'Σ 32%'
+      },
+      {
+        id: 'cp-r3-r2',
+        from: { x: r3.x - r3.radius, y: r3.y },
+        to: { x: r2.x + r2.radius, y: r2.y },
+        fromRingId: 'R3',
+        toRingId: 'R2',
+        label: 'Σ 34%'
+      }
+    ];
+
+    /* Patrolling ink serpents & pulsing wisps */
+    var hazards = [
+      {
+        id: 'H1',
+        type: 'serpent',
+        x: 520,
+        y: 344,
+        w: 64,
+        h: 24,
+        minX: 468,
+        maxX: 790,
+        vx: 68,
+        dir: 1,
+        phase: 0
+      },
+      {
+        id: 'H2',
+        type: 'wisp',
+        x: 240,
+        y: 332,
+        r: 17,
+        baseX: 240,
+        baseY: 332,
+        ampX: 0,
+        ampY: 56,
+        speed: 1.7,
+        phase: 0.8
+      },
+      {
+        id: 'H3',
+        type: 'wisp',
+        x: 1040,
+        y: 332,
+        r: 17,
+        baseX: 1040,
+        baseY: 332,
+        ampX: 0,
+        ampY: 56,
+        speed: 1.85,
+        phase: 2.3
+      }
+    ];
+
+    var hCount = typeof opts.hazardCount === 'number' ? opts.hazardCount : meta.hazardCount || 3;
+    if (hCount >= 4) {
+      hazards.push({
+        id: 'H4',
+        type: 'wisp',
+        x: 640,
+        y: 268,
+        r: 16,
+        baseX: 640,
+        baseY: 268,
+        ampX: 82,
+        ampY: 0,
+        speed: 1.45,
+        phase: 1.9
+      });
+    }
+
+    var level = {
+      width: 1280,
+      height: 720,
+      meta: meta,
+      layout: 'triple-aqueduct',
+      spawn: { x: 76, y: 482 },
+      platforms: platforms,
+      canals: canals,
+      barges: barges,
+      moorings: moorings,
+      capstans: capstans,
+      rings: rings,
+      couplings: couplings,
+      hazards: hazards,
+      syncCouplings: function () {
+        return syncCouplings(this);
+      },
+      getAllPlatformRects: function () {
+        var list = [];
+        for (var p = 0; p < this.platforms.length; p++) {
+          list.push(getPlatformRect(this.platforms[p]));
+        }
+        for (var rg = 0; rg < this.rings.length; rg++) {
+          var ringRects = this.rings[rg].getPlatformRects();
+          for (var rr = 0; rr < ringRects.length; rr++) {
+            list.push(ringRects[rr]);
+          }
+        }
+        return list;
+      }
+    };
+
+    syncCouplings(level);
+    return level;
+  }
+
+  /**
+   * Builds any folio level (0..9) explicitly defining Folios I through V
+   * and routing Folios VI–X to the matching multi-capstan / triple-aqueduct builders.
+   *
+   *   0 — Folio I:   Apprentice's Wharf (single-capstan tutorial, 24s dormant ink grace)
+   *   1 — Folio II:  Twin Moorings (dual barges + first fading ink ledge)
+   *   2 — Folio III: Dual Gear Train (coupled 2-ring brass train)
+   *   3 — Folio IV:  Serpents in Margin (patrolling ink serpents + margin wisp)
+   *   4 — Folio V:   Astrolabe Triad (3 coupled rings + staggered fading ledges)
+   *
+   * @param {number} index - 0..9
+   * @param {Object} [options]
+   * @returns {Object}
+   */
+  function buildLevel(index, options) {
+    var meta = resolveMeta(index);
+    var opts = options || {};
+    var level;
+
+    switch (meta.index) {
+      case 0: {
+        /* Folio I — Apprentice's Wharf: single-capstan tutorial with 24s dormant ink grace */
+        var f1Canal = {
+          id: 'canal-main',
+          x: 268,
+          y: 552,
+          w: 840,
+          h: 118,
+          current: 16,
+          flow: 1,
+          dir: 1,
+          surgeInterval: 0,
+          surgeStrength: 0,
+          surge: 0
+        };
+        var f1Barge = {
+          id: 'B1',
+          x: 848,
+          y: 522,
+          w: 176,
+          h: 52,
+          startX: 848,
+          targetX: 318,
+          haulDir: -1,
+          vx: 0,
+          progress: 0,
+          docked: false,
+          bowSide: 'left',
+          capstanIds: ['C1'],
+          canalId: 'canal-main'
+        };
+        var f1Capstan = {
+          id: 'C1',
+          x: 168,
+          y: 462,
+          baseY: 516,
+          radius: 36,
+          angle: 0,
+          progress: 0,
+          turning: false,
+          unwinding: false,
+          locked: false,
+          sealed: false,
+          sealLocked: false,
+          tension: 0.2,
+          bargeId: 'B1',
+          barge: f1Barge,
+          haulRate: 0.28,
+          promptText: 'Hold E / Click'
+        };
+
+        level = {
+          width: 1280,
+          height: 720,
+          meta: meta,
+          layout: 'apprentice-wharf',
+          inkGrace: 24,
+          dormantInkGrace: 24,
+          spawn: { x: 96, y: 464 },
+          platforms: [
+            { id: 'wharf-west', x: 52, y: 516, w: 224, h: 154, type: 'solid' },
+            { id: 'wharf-east', x: 1100, y: 516, w: 128, h: 154, type: 'solid' },
+            { id: 'step-low', x: 356, y: 440, w: 156, h: 24, type: 'solid' },
+            { id: 'step-mid', x: 582, y: 392, w: 168, h: 24, type: 'solid' },
+            { id: 'step-high', x: 822, y: 440, w: 162, h: 24, type: 'solid' }
+          ],
+          canals: [f1Canal],
+          barges: [f1Barge],
+          moorings: [
+            {
+              id: 'M1',
+              bargeId: 'B1',
+              x: 312,
+              y: 516,
+              w: 76,
+              tolerance: 36,
+              docked: false
+            }
+          ],
+          capstans: [f1Capstan],
+          rings: [],
+          couplings: [],
+          hazards: [],
+          syncCouplings: function () {
+            return syncCouplings(this);
+          },
+          getAllPlatformRects: function () {
+            var list = [];
+            for (var p = 0; p < this.platforms.length; p++) {
+              list.push(getPlatformRect(this.platforms[p]));
+            }
+            return list;
+          }
+        };
+        syncCouplings(level);
+        return level;
+      }
+
+      case 1: {
+        /* Folio II — Twin Moorings + first fading marginalia ink ledge */
+        level = buildStandardTwoCapstan(
+          Object.assign({}, meta, { hasFadingLedges: false }),
+          Object.assign({}, opts, { twoBarges: true, ringCount: 0, hazardCount: 0 })
+        );
+        level.inkGrace = 10;
+        level.dormantInkGrace = 10;
+        // Replace only the central bridge span with the player's first fading ink ledge
+        for (var p2 = 0; p2 < level.platforms.length; p2++) {
+          if (level.platforms[p2].id === 'mid-c') {
+            level.platforms[p2] = makeFading({
+              id: 'fade-first',
+              x: 568,
+              y: 392,
+              w: 144,
+              h: 22,
+              solidDuration: 3.4,
+              warningDuration: 1.4,
+              fadedDuration: 1.4,
+              phase: 0
+            });
+            break;
+          }
+        }
+        return level;
+      }
+
+      case 2: {
+        /* Folio III — Dual Gear Train (coupled 2-ring brass train) */
+        level = buildStandardTwoCapstan(
+          meta,
+          Object.assign({}, opts, { twoBarges: true, ringCount: 2, hazardCount: 1 })
+        );
+        level.inkGrace = 6;
+        level.dormantInkGrace = 6;
+        return level;
+      }
+
+      case 3: {
+        /* Folio IV — Serpents in Margin (patrolling ink serpents + margin wisp) */
+        level = buildStandardTwoCapstan(
+          meta,
+          Object.assign({}, opts, { twoBarges: true, ringCount: 2, hazardCount: 2 })
+        );
+        level.inkGrace = 4;
+        level.dormantInkGrace = 4;
+        // Add a second patrolling ink serpent along the right aqueduct flank
+        level.hazards.push({
+          id: 'H-margin-serpent',
+          type: 'serpent',
+          x: 964,
+          y: 400,
+          w: 62,
+          h: 24,
+          minX: 952,
+          maxX: 1084,
+          vx: -62,
+          dir: -1,
+          phase: 1.5
+        });
+        // Add a slightly faster central serpent patrol
+        if (level.hazards[0]) {
+          level.hazards[0].vx = 72;
+        }
+        return level;
+      }
+
+      case 4: {
+        /* Folio V — Astrolabe Triad (3 coupled rings + staggered fading ledges) */
+        level = buildTripleAqueduct(
+          meta,
+          Object.assign({}, opts, { hazardCount: 2 })
+        );
+        level.inkGrace = 3;
+        level.dormantInkGrace = 3;
+        // Ensure clearly staggered fading marginalia ledge cycles across the triad
+        var staggerPhases = [0, 1.8, 3.6];
+        var staggerIdx = 0;
+        for (var p5 = 0; p5 < level.platforms.length; p5++) {
+          var fp = level.platforms[p5];
+          if (fp && fp.fading) {
+            fp.solidDuration = 2.7;
+            fp.warningDuration = 1.2;
+            fp.fadedDuration = 1.6;
+            fp.phase = staggerPhases[staggerIdx % staggerPhases.length];
+            updateFading(fp, 0, false);
+            staggerIdx++;
+          }
+        }
+        // Add an extra staggered upper fading stepping ledge linking R1 <-> R2 <-> R3
+        var extraLedge = makeFading({
+          id: 'fade-upper-east',
+          x: 716,
+          y: 268,
+          w: 112,
+          h: 20,
+          solidDuration: 2.7,
+          warningDuration: 1.2,
+          fadedDuration: 1.6,
+          phase: 2.7
+        });
+        level.platforms.push(extraLedge);
+        syncCouplings(level);
+        return level;
+      }
+
+      default:
+        if (meta.index >= 8) {
+          return buildTripleAqueduct(meta, opts);
+        }
+        return buildStandardTwoCapstan(meta, opts);
+    }
+  }
+
+  // Export onto shared namespace
+  NS.LEVEL_META = LEVEL_META;
+  NS.createPuzzleRing = createPuzzleRing;
+  NS.getPlatformRect = getPlatformRect;
+  NS.makeFading = makeFading;
+  NS.updateFading = updateFading;
+  NS.syncCouplings = syncCouplings;
+  NS.buildStandardTwoCapstan = buildStandardTwoCapstan;
+  NS.buildTripleAqueduct = buildTripleAqueduct;
+  NS.buildLevel = buildLevel;
+  NS.Levels = NS.Levels || {};
+  NS.Levels.LEVEL_META = LEVEL_META;
+  NS.Levels.createPuzzleRing = createPuzzleRing;
+  NS.Levels.getPlatformRect = getPlatformRect;
+  NS.Levels.makeFading = makeFading;
+  NS.Levels.updateFading = updateFading;
+  NS.Levels.syncCouplings = syncCouplings;
+  NS.Levels.buildStandardTwoCapstan = buildStandardTwoCapstan;
+  NS.Levels.buildTripleAqueduct = buildTripleAqueduct;
+  NS.Levels.buildLevel = buildLevel;
+})(window);
