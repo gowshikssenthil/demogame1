@@ -1214,6 +1214,644 @@
     ctx.restore();
   }
 
+  /**
+   * Renders a gilded Heavy River Barge with animated wake foam, rolled cargo scrolls,
+   * a bow chain ring, and a compact progress badge above deck.
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Object} barge - { x, y, w?, h?, progress?, vx?, dir?, docked?, label?, cargo? }
+   * @param {number} [time=0] - Elapsed time in seconds
+   */
+  function drawBarge(ctx, barge, time) {
+    if (!ctx || !barge) return;
+
+    var x = Number(barge.x) || 0;
+    var y = Number(barge.y) || 0;
+    var w = Math.max(96, Number(barge.w !== undefined ? barge.w : barge.width) || 176);
+    var h = Math.max(34, Number(barge.h !== undefined ? barge.h : barge.height) || 52);
+    var t = Number(time) || 0;
+    var vx = Number(barge.vx) || 0;
+    var dir = barge.dir < 0 || vx < -2 ? -1 : 1;
+    var docked = Boolean(barge.docked || barge.complete || barge.reached);
+    var progress =
+      typeof barge.progress === 'number'
+        ? Math.max(0, Math.min(1, barge.progress))
+        : docked
+          ? 1
+          : null;
+
+    var bob = Math.sin(t * 2.6 + x * 0.02) * (docked ? 1.1 : 2.5);
+    var tilt = Math.sin(t * 1.9) * (docked ? 0.006 : 0.018) + Math.max(-0.04, Math.min(0.04, vx * 0.0004));
+    var cx = x + w * 0.5;
+    var waterlineY = y + h * 0.72 + bob;
+
+    ctx.save();
+
+    /* 1. Animated Wake Foam along waterline (trails behind haul direction) */
+    var wakeSide = -dir;
+    var wakeStrength = docked ? 0.35 : 0.65 + Math.min(0.55, Math.abs(vx) * 0.012);
+    var wakeStartX = wakeSide > 0 ? x + w - 10 : x + 10;
+
+    ctx.save();
+    for (var wf = 0; wf < 3; wf++) {
+      var phase = ((t * (1.2 + wf * 0.2) + wf * 0.33) % 1);
+      var trailDist = 14 + phase * (38 + wf * 18) * wakeStrength;
+      var wx = wakeStartX + wakeSide * trailDist;
+      var wy = waterlineY + 3 + Math.sin(t * 4.5 + wf * 1.7) * 2.2;
+      var r = (7 + wf * 3) * (1 - phase * 0.45);
+      ctx.beginPath();
+      ctx.ellipse(wx, wy, r * 1.45, r * 0.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = PALETTE.lapisFoam;
+      ctx.globalAlpha = (1 - phase) * 0.58 * Math.min(1, wakeStrength);
+      ctx.fill();
+    }
+
+    // Crisp hull-edge foam ribbon
+    ctx.globalAlpha = 0.82;
+    ctx.beginPath();
+    ctx.moveTo(x - 10, waterlineY + 2);
+    for (var fx = -10; fx <= w + 10; fx += 14) {
+      var fy = waterlineY + 2 + Math.sin(t * 5.2 + fx * 0.08) * 2.2;
+      ctx.lineTo(x + fx, fy);
+    }
+    ctx.strokeStyle = PALETTE.lapisFoam;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    ctx.strokeStyle = PALETTE.goldHighlight;
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+
+    /* 2. Barge Body (rotated gently around waterline center) */
+    ctx.save();
+    ctx.translate(cx, y + h * 0.5 + bob);
+    ctx.rotate(tilt);
+
+    var hw = w * 0.5;
+    var hh = h * 0.5;
+
+    // Cargo deck base shadow
+    ctx.fillStyle = PALETTE.woodDark;
+    ctx.fillRect(-hw + 14, -hh + 6, w - 28, h * 0.42);
+
+    // Rolled parchment cargo scrolls strapped with crimson ribbons
+    var scrollBaseY = -hh + 8;
+    var scrolls = [
+      { ox: -hw * 0.28, oy: scrollBaseY - 12, len: 38, r: 7 },
+      { ox: -hw * 0.22, oy: scrollBaseY - 22, len: 34, r: 6.5 },
+      { ox: -hw * 0.04, oy: scrollBaseY - 11, len: 32, r: 6.5 }
+    ];
+    for (var sc = 0; sc < scrolls.length; sc++) {
+      var s = scrolls[sc];
+      // Cylinder parchment body
+      roundedRectPath(ctx, s.ox, s.oy, s.len, s.r * 2, s.r * 0.65);
+      var scGrad = ctx.createLinearGradient(s.ox, s.oy, s.ox, s.oy + s.r * 2);
+      scGrad.addColorStop(0, PALETTE.vellumHighlight);
+      scGrad.addColorStop(0.55, PALETTE.vellum);
+      scGrad.addColorStop(1, PALETTE.vellumDark);
+      ctx.fillStyle = scGrad;
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      // End spiral roll cap
+      ctx.beginPath();
+      ctx.ellipse(s.ox + 2, s.oy + s.r, 3.2, s.r * 0.85, 0, 0, Math.PI * 2);
+      ctx.fillStyle = PALETTE.vellumMid;
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.ink;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Crimson wax tie ribbon
+      ctx.fillStyle = PALETTE.vermilion;
+      ctx.fillRect(s.ox + s.len * 0.5 - 2.5, s.oy - 0.5, 5, s.r * 2 + 1);
+      ctx.strokeStyle = PALETTE.vermilionDeep;
+      ctx.lineWidth = 0.7;
+      ctx.strokeRect(s.ox + s.len * 0.5 - 2.5, s.oy - 0.5, 5, s.r * 2 + 1);
+    }
+
+    // Gilded cargo chest sitting toward stern
+    var chestX = hw * 0.2;
+    var chestY = scrollBaseY - 18;
+    var chestW = Math.min(34, w * 0.2);
+    var chestH = 22;
+    roundedRectPath(ctx, chestX, chestY, chestW, chestH, 4);
+    var chestGrad = ctx.createLinearGradient(chestX, chestY, chestX, chestY + chestH);
+    chestGrad.addColorStop(0, PALETTE.woodLight);
+    chestGrad.addColorStop(1, PALETTE.woodDark);
+    ctx.fillStyle = chestGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // Brass chest straps & clasp
+    ctx.fillStyle = PALETTE.gold;
+    ctx.fillRect(chestX + 5, chestY + 1, 3.5, chestH - 2);
+    ctx.fillRect(chestX + chestW - 8.5, chestY + 1, 3.5, chestH - 2);
+    ctx.fillRect(chestX + chestW * 0.5 - 3, chestY + 7, 6, 6);
+
+    // Ornate curved river-barge oak hull
+    ctx.beginPath();
+    ctx.moveTo(-hw - 8, -hh + 2); // Curved bow tip (left)
+    ctx.quadraticCurveTo(-hw - 1, -hh + 12, -hw + 8, hh * 0.25);
+    ctx.quadraticCurveTo(-hw + 20, hh + 2, -hw + 46, hh + 2);
+    ctx.lineTo(hw - 42, hh + 2);
+    ctx.quadraticCurveTo(hw - 16, hh + 2, hw - 6, hh * 0.18);
+    ctx.quadraticCurveTo(hw + 4, -hh + 10, hw + 10, -hh - 2); // Raised sternpost (right)
+    ctx.lineTo(hw - 10, -hh + 8);
+    ctx.lineTo(-hw + 12, -hh + 10);
+    ctx.closePath();
+
+    var hullGrad = ctx.createLinearGradient(0, -hh, 0, hh);
+    hullGrad.addColorStop(0, PALETTE.woodLight);
+    hullGrad.addColorStop(0.42, PALETTE.wood);
+    hullGrad.addColorStop(1, PALETTE.woodDark);
+    ctx.fillStyle = hullGrad;
+    ctx.fill();
+
+    // Clip planking & gilded scrollwork band inside hull
+    ctx.save();
+    ctx.clip();
+
+    // Horizontal timber plank seams
+    ctx.strokeStyle = 'rgba(26, 17, 10, 0.36)';
+    ctx.lineWidth = 1;
+    for (var pl = 0; pl < 3; pl++) {
+      var py = -hh + 18 + pl * 11;
+      ctx.beginPath();
+      ctx.moveTo(-hw - 8, py);
+      ctx.quadraticCurveTo(0, py + 4, hw + 10, py);
+      ctx.stroke();
+    }
+
+    // Burnished gold-leaf gunwale band & filigree scrollwork
+    ctx.fillStyle = PALETTE.gold;
+    ctx.fillRect(-hw - 10, -hh + 6, w + 20, 7);
+    ctx.fillStyle = PALETTE.goldHighlight;
+    ctx.fillRect(-hw - 10, -hh + 6, w + 20, 2.2);
+
+    ctx.strokeStyle = PALETTE.goldHighlight;
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (var sx = -hw + 22; sx < hw - 22; sx += 26) {
+      ctx.moveTo(sx, 2);
+      ctx.quadraticCurveTo(sx + 6.5, -5, sx + 13, 2);
+      ctx.quadraticCurveTo(sx + 19.5, 9, sx + 26, 2);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    // Crisp iron-gall hull outline
+    ctx.beginPath();
+    ctx.moveTo(-hw - 8, -hh + 2);
+    ctx.quadraticCurveTo(-hw - 1, -hh + 12, -hw + 8, hh * 0.25);
+    ctx.quadraticCurveTo(-hw + 20, hh + 2, -hw + 46, hh + 2);
+    ctx.lineTo(hw - 42, hh + 2);
+    ctx.quadraticCurveTo(hw - 16, hh + 2, hw - 6, hh * 0.18);
+    ctx.quadraticCurveTo(hw + 4, -hh + 10, hw + 10, -hh - 2);
+    ctx.lineTo(hw - 10, -hh + 8);
+    ctx.lineTo(-hw + 12, -hh + 10);
+    ctx.closePath();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Gilded prow & sternpost finials
+    ctx.fillStyle = PALETTE.goldHighlight;
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(-hw - 7, -hh + 1, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(hw + 9, -hh - 3, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bow chain ring (mounted clearly at the bow edge)
+    var ringSide = barge.bowSide === 'right' ? 1 : -1;
+    var ringX = ringSide * (hw + 3);
+    var ringY = -hh + 14;
+    ctx.save();
+    ctx.translate(ringX, ringY);
+    // Brass mounting plate
+    ctx.beginPath();
+    ctx.arc(-ringSide * 4, 0, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.gold;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    // Hanging iron-and-gold chain ring
+    ctx.beginPath();
+    ctx.arc(ringSide * 4, 3, 6.2, 0, Math.PI * 2);
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 3.8;
+    ctx.stroke();
+    ctx.strokeStyle = docked ? PALETTE.emeraldLight : PALETTE.goldHighlight;
+    ctx.lineWidth = 1.9;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+
+    /* 3. Compact Progress Label Badge above deck */
+    if (progress !== null || barge.label) {
+      var labelText = barge.label
+        ? String(barge.label)
+        : docked
+          ? 'DOCKED'
+          : Math.round(progress * 100) + '%';
+      var badgeW = Math.max(60, labelText.length * 7.8 + 20);
+      var badgeH = progress !== null ? 24 : 20;
+      var badgeX = cx - badgeW * 0.5;
+      var badgeY = y - 34 + bob * 0.5;
+
+      roundedRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 4);
+      ctx.fillStyle = docked ? PALETTE.emeraldDeep : PALETTE.vellumHighlight;
+      ctx.fill();
+      ctx.strokeStyle = docked ? PALETTE.gold : PALETTE.ink;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.font = 'bold 11px "Palatino Linotype", Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = docked ? PALETTE.goldHighlight : PALETTE.ink;
+      ctx.fillText(labelText, cx, badgeY + (progress !== null ? 9.5 : badgeH * 0.5));
+
+      // Micro progress bar inside badge
+      if (progress !== null) {
+        var barPad = 7;
+        var bw = badgeW - barPad * 2;
+        var by = badgeY + badgeH - 6.5;
+        ctx.fillStyle = docked ? 'rgba(255,255,255,0.22)' : 'rgba(43, 28, 17, 0.2)';
+        ctx.fillRect(badgeX + barPad, by, bw, 3);
+        ctx.fillStyle = docked ? PALETTE.goldHighlight : PALETTE.vermilion;
+        ctx.fillRect(badgeX + barPad, by, bw * progress, 3);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Draws dashed animated momentum lines connecting coupled mechanical components
+   * (e.g., capstan <-> puzzle ring, ring <-> barge bow chain ring).
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Object} from - { x, y }
+   * @param {Object} to - { x, y }
+   * @param {number} [time=0] - Elapsed time in seconds
+   * @param {Object} [options] - { active?, tension?, direction?, color?, label?, showGears? }
+   */
+  function drawGearCoupling(ctx, from, to, time, options) {
+    if (!ctx || !from || !to) return;
+
+    var x1 = Number(from.x) || 0;
+    var y1 = Number(from.y) || 0;
+    var x2 = Number(to.x) || 0;
+    var y2 = Number(to.y) || 0;
+    var dx = x2 - x1;
+    var dy = y2 - y1;
+    var dist = Math.hypot(dx, dy);
+    if (dist < 4) return;
+
+    var t = Number(time) || 0;
+    var opts = options || {};
+    var active = opts.active !== undefined ? Boolean(opts.active) : true;
+    var tension = typeof opts.tension === 'number' ? Math.max(0, Math.min(1, opts.tension)) : 0;
+    var dir = opts.direction < 0 ? -1 : 1;
+    var speed = active ? 28 + tension * 52 : 6;
+    var color =
+      opts.color ||
+      (tension > 0.72
+        ? PALETTE.vermilionLight
+        : active
+          ? PALETTE.gold
+          : PALETTE.inkMuted);
+    var accent =
+      tension > 0.72
+        ? PALETTE.goldHighlight
+        : active
+          ? PALETTE.emeraldLight
+          : PALETTE.inkSoft;
+
+    ctx.save();
+
+    // Soft parchment-ink guide track underneath
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.strokeStyle = 'rgba(26, 17, 10, 0.28)';
+    ctx.lineWidth = 4.6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Animated dashed momentum line
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.setLineDash([10, 7]);
+    ctx.lineDashOffset = -t * speed * dir;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = active ? 2.6 : 1.7;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Travelling directional momentum chevrons along the linkage
+    if (dist >= 44 && active) {
+      var angle = Math.atan2(dy, dx) + (dir < 0 ? Math.PI : 0);
+      var chevCount = Math.max(1, Math.min(5, Math.floor(dist / 92)));
+      for (var i = 0; i < chevCount; i++) {
+        var u = ((i / chevCount) + ((t * (0.28 + tension * 0.25)) % 1)) % 1;
+        var pos = dir > 0 ? u : 1 - u;
+        var px = x1 + dx * pos;
+        var py = y1 + dy * pos;
+
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(-5, -4.5);
+        ctx.lineTo(4.5, 0);
+        ctx.lineTo(-5, 4.5);
+        ctx.strokeStyle = PALETTE.inkDeep;
+        ctx.lineWidth = 3.2;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.65;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Small gear socket anchors at both endpoints
+    if (opts.showGears !== false && dist > 26) {
+      var spin = t * (active ? 1.4 : 0.15) * dir;
+      drawGearTeeth(ctx, x1, y1, 8.5, 6.2, 8, spin, {
+        fill: active ? PALETTE.brass : PALETTE.vellumDark,
+        stroke: PALETTE.inkDeep,
+        lineWidth: 1.1,
+        boreRadius: 2.3,
+        highlight: null
+      });
+      drawGearTeeth(ctx, x2, y2, 8.5, 6.2, 8, -spin + 0.39, {
+        fill: active ? PALETTE.brass : PALETTE.vellumDark,
+        stroke: PALETTE.inkDeep,
+        lineWidth: 1.1,
+        boreRadius: 2.3,
+        highlight: null
+      });
+    }
+
+    // Optional compact ratio/status pill at midpoint
+    if (opts.label) {
+      var mx = (x1 + x2) * 0.5;
+      var my = (y1 + y2) * 0.5;
+      var text = String(opts.label);
+      var bw = Math.max(36, text.length * 7 + 14);
+      roundedRectPath(ctx, mx - bw * 0.5, my - 9, bw, 18, 9);
+      ctx.fillStyle = PALETTE.vellumHighlight;
+      ctx.fill();
+      ctx.strokeStyle = active ? PALETTE.goldDeep : PALETTE.inkMuted;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.font = 'bold 10px ui-monospace, Menlo, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = PALETTE.ink;
+      ctx.fillText(text, mx, my + 0.5);
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Renders a concentric astrolabe puzzle ring with:
+   * - Engraved concentric brass rings & radial tick graduations
+   * - Rotating crimson/emerald keystone seal (angle = 0 points straight up)
+   * - Fixed Top Alignment Socket at 12 o'clock (-PI / 2)
+   * - Carried rim platforms (drawn with drawPlatform)
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Object} ring - { x, y, radius?, r?, angle?, rotation?, aligned?, locked?, solved?, label?, platforms?, rimPlatforms? }
+   * @param {number} [time=0] - Elapsed time in seconds
+   */
+  function drawPuzzleRing(ctx, ring, time) {
+    if (!ctx || !ring) return;
+
+    var x = Number(ring.x) || 0;
+    var y = Number(ring.y) || 0;
+    var r = Math.max(28, Number(ring.radius !== undefined ? ring.radius : ring.r) || 58);
+    var angle =
+      typeof ring.angle === 'number'
+        ? ring.angle
+        : typeof ring.rotation === 'number'
+          ? ring.rotation
+          : 0;
+    var aligned = Boolean(ring.aligned || ring.locked || ring.solved);
+    var t = Number(time) || 0;
+    var pulse = 0.5 + 0.5 * Math.sin(t * (aligned ? 3.2 : 4.4));
+
+    ctx.save();
+
+    /* 1. Soft alignment halo glow behind ring */
+    if (aligned) {
+      var halo = ctx.createRadialGradient(x, y, r * 0.45, x, y, r * 1.48);
+      halo.addColorStop(0, 'rgba(54, 153, 105, 0.24)');
+      halo.addColorStop(0.6, 'rgba(248, 228, 156, 0.16)');
+      halo.addColorStop(1, 'rgba(248, 228, 156, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(x, y, r * 1.48, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    /* 2. Soft parchment backing disc */
+    ctx.beginPath();
+    ctx.arc(x, y, r + 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(252, 245, 227, 0.52)';
+    ctx.fill();
+
+    /* 3. Rotating gear-tooth collar + concentric brass rings */
+    drawGearTeeth(ctx, x, y, r + 7, r - 1, Math.max(12, Math.round(r * 0.34)), angle, {
+      fill: aligned ? PALETTE.gold : PALETTE.brass,
+      stroke: PALETTE.inkDeep,
+      lineWidth: 1.4,
+      boreRadius: r - 9,
+      highlight: PALETTE.goldHighlight
+    });
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    // Outer brass bezel ring
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 3, 0, Math.PI * 2);
+    ctx.strokeStyle = aligned ? PALETTE.goldHighlight : PALETTE.brassLight;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Inner astrolabe ring
+    var innerR = r * 0.64;
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = aligned ? PALETTE.emeraldLight : PALETTE.gold;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Radial astrolabe tick graduations
+    var ticks = 12;
+    ctx.strokeStyle = PALETTE.ink;
+    for (var ti = 0; ti < ticks; ti++) {
+      var ta = (ti * Math.PI * 2) / ticks;
+      var major = ti % 3 === 0;
+      var r0 = major ? r * 0.72 : r * 0.8;
+      var r1 = r - 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ta) * r0, Math.sin(ta) * r0);
+      ctx.lineTo(Math.cos(ta) * r1, Math.sin(ta) * r1);
+      ctx.lineWidth = major ? 2 : 1;
+      ctx.stroke();
+    }
+
+    // Internal compass cross-arms rotating with the ring
+    ctx.strokeStyle = aligned ? PALETTE.emerald : PALETTE.brassDark;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-innerR + 2, 0);
+    ctx.lineTo(innerR - 2, 0);
+    ctx.moveTo(0, -innerR + 2);
+    ctx.lineTo(0, innerR - 2);
+    ctx.stroke();
+
+    // Subtle inlaid pointer needle aiming at the rotating keystone (-PI/2)
+    ctx.beginPath();
+    ctx.moveTo(-5, 0);
+    ctx.lineTo(0, -r + 10);
+    ctx.lineTo(5, 0);
+    ctx.closePath();
+    ctx.fillStyle = aligned ? PALETTE.emeraldLight : PALETTE.vermilion;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Center pivot boss
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(6, r * 0.14), 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.gold;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(2.5, r * 0.055), 0, Math.PI * 2);
+    ctx.fillStyle = aligned ? PALETTE.emeraldLight : PALETTE.goldHighlight;
+    ctx.fill();
+
+    // Rotating Keystone Seal riding on the rim (angle=0 puts it at 12 o'clock)
+    var sealY = -r + 2;
+    ctx.save();
+    ctx.translate(0, sealY);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = aligned ? PALETTE.emeraldLight : PALETTE.vermilion;
+    ctx.strokeStyle = PALETTE.goldHighlight;
+    ctx.lineWidth = 1.8;
+    ctx.fillRect(-6.5, -6.5, 13, 13);
+    ctx.strokeRect(-6.5, -6.5, 13, 13);
+    ctx.restore();
+
+    ctx.restore();
+
+    /* 4. Fixed Top Alignment Socket at 12 o'clock (-PI / 2) */
+    var socketY = y - r - 11;
+    ctx.save();
+    ctx.translate(x, socketY);
+
+    // Gilded socket cradle bracket
+    ctx.beginPath();
+    ctx.moveTo(-12, -8);
+    ctx.lineTo(12, -8);
+    ctx.lineTo(8, 8);
+    ctx.lineTo(0, 14);
+    ctx.lineTo(-8, 8);
+    ctx.closePath();
+    ctx.fillStyle = aligned ? PALETTE.emerald : PALETTE.vellumHighlight;
+    ctx.fill();
+    ctx.strokeStyle = aligned ? PALETTE.goldHighlight : PALETTE.inkDeep;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Jewel indicator inside socket
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.4 + (aligned ? 0.8 : pulse * 0.6), 0, Math.PI * 2);
+    ctx.fillStyle = aligned ? PALETTE.goldHighlight : PALETTE.vermilionLight;
+    ctx.fill();
+    ctx.strokeStyle = aligned ? PALETTE.emeraldDeep : PALETTE.vermilionDeep;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.restore();
+
+    /* 5. Carried Rim Platforms (riding around the astrolabe perimeter) */
+    var rimPlatforms = ring.platforms || ring.rimPlatforms;
+    if (Array.isArray(rimPlatforms) && rimPlatforms.length > 0) {
+      for (var pi = 0; pi < rimPlatforms.length; pi++) {
+        var rp = rimPlatforms[pi];
+        if (!rp) continue;
+        if (typeof rp.x === 'number' && typeof rp.y === 'number') {
+          drawPlatform(ctx, rp, t);
+        } else {
+          var pAngle = (Number(rp.angle) || 0) + angle - Math.PI / 2;
+          var pDist = r + (Number(rp.radiusOffset) || 10);
+          var pw = Number(rp.w !== undefined ? rp.w : rp.width) || 64;
+          var ph = Number(rp.h !== undefined ? rp.h : rp.height) || 16;
+          drawPlatform(
+            ctx,
+            {
+              x: x + Math.cos(pAngle) * pDist - pw * 0.5,
+              y: y + Math.sin(pAngle) * pDist - ph * 0.5,
+              w: pw,
+              h: ph,
+              type: rp.type,
+              fading: rp.fading,
+              state: rp.state,
+              countdown: rp.countdown
+            },
+            t
+          );
+        }
+      }
+    }
+
+    /* Optional tiny ring label below center */
+    if (ring.label) {
+      ctx.font = 'bold 11px "Palatino Linotype", Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = aligned ? PALETTE.emeraldDeep : PALETTE.inkSoft;
+      ctx.fillText(String(ring.label), x, y + r + 10);
+    }
+
+    ctx.restore();
+  }
+
   // Export onto shared namespace
   NS.PALETTE = PALETTE;
   NS.createParchmentCache = createParchmentCache;
@@ -1221,6 +1859,9 @@
   NS.drawPlatform = drawPlatform;
   NS.drawCanal = drawCanal;
   NS.drawMooringTarget = drawMooringTarget;
+  NS.drawBarge = drawBarge;
+  NS.drawGearCoupling = drawGearCoupling;
+  NS.drawPuzzleRing = drawPuzzleRing;
   NS.Sprites = NS.Sprites || {};
   NS.Sprites.PALETTE = PALETTE;
   NS.Sprites.createParchmentCache = createParchmentCache;
@@ -1228,4 +1869,7 @@
   NS.Sprites.drawPlatform = drawPlatform;
   NS.Sprites.drawCanal = drawCanal;
   NS.Sprites.drawMooringTarget = drawMooringTarget;
+  NS.Sprites.drawBarge = drawBarge;
+  NS.Sprites.drawGearCoupling = drawGearCoupling;
+  NS.Sprites.drawPuzzleRing = drawPuzzleRing;
 })(window);
