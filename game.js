@@ -155,6 +155,10 @@
       this.time = 0; // Animation clock
       this.elapsed = 0; // Run clock
       this.inkBleed = 0; // 0..100 encroachment %
+      this.maxQuillSeals = 3;
+      this.quillSeals = 3;
+      this.particles = [];
+      this.floatingTexts = [];
       this.surgeClock = 0;
       this.activeSurge = 0;
       this.wasSurging = false;
@@ -363,6 +367,10 @@
       this.player = this._createDefaultPlayer(sp.x, sp.y);
       this.elapsed = 0;
       this.inkBleed = 0;
+      this.maxQuillSeals = typeof this.level.maxQuillSeals === 'number' ? this.level.maxQuillSeals : 3;
+      this.quillSeals = this.maxQuillSeals;
+      this.particles = [];
+      this.floatingTexts = [];
       this.surgeClock = 0;
       this.activeSurge = 0;
       this.wasSurging = false;
@@ -557,7 +565,7 @@
       var muted = Boolean(this.progress.muted);
       if (this.btnHudMute) {
         this.btnHudMute.setAttribute('aria-pressed', String(muted));
-        this.btnHudMute.textContent = muted ? 'Muted' : 'Sound';
+        this.btnHudMute.textContent = muted ? 'Muted [M]' : 'Audio [M]';
       }
       if (this.btnModalMute) {
         this.btnModalMute.setAttribute('aria-pressed', String(muted));
@@ -997,7 +1005,10 @@
     update(dt) {
       if (!this.level) return;
 
-      // Always keep fading ledges and hazards gently animated on menu background
+      // Update particles and floating texts even behind victory/failure overlays
+      this._updateEffects(dt);
+
+      // Keep fading ledges and hazards gently animated on menu background
       var plats = this.level.platforms || [];
       for (var pi = 0; pi < plats.length; pi++) {
         if (plats[pi] && typeof plats[pi].update === 'function') {
@@ -1012,33 +1023,94 @@
         }
       }
 
-      this._updateHazards(dt);
+      this.updateHazards(dt, false);
 
       if (this.mode !== 'playing') return;
 
       this.elapsed += dt;
       this._updateSurge(dt);
       this._updateCapstansAndBarges(dt);
-      this._updatePlayer(dt);
-      this._checkHazardCollisions();
+      this.updatePlayer(dt);
+      this.updateHazards(0, true);
+      this.updateInkBleed(dt);
+      this.checkWinLose();
+    }
 
-      // Check victory: all barges docked
-      var barges = this.level.barges || [];
-      var allDocked = barges.length > 0;
-      for (var bi = 0; bi < barges.length; bi++) {
-        if (!barges[bi].docked) {
-          allDocked = false;
-          break;
+    /**
+     * Spawns stylized manuscript particles (gold sparks, foam droplets, ink splatters).
+     */
+    spawnParticles(x, y, count, color, speed, spreadY) {
+      var n = Math.max(1, Math.min(28, count || 6));
+      var spd = speed || 120;
+      for (var i = 0; i < n; i++) {
+        var ang = Math.random() * Math.PI * 2;
+        var mag = (0.35 + Math.random() * 0.85) * spd;
+        this.particles.push({
+          x: x,
+          y: y,
+          vx: Math.cos(ang) * mag,
+          vy: Math.sin(ang) * mag - (spreadY || 60),
+          life: 0.35 + Math.random() * 0.45,
+          maxLife: 0.8,
+          r: 2 + Math.random() * 3.2,
+          color: color || '#f8e49c',
+          gravity: 340
+        });
+      }
+      if (this.particles.length > 180) {
+        this.particles.splice(0, this.particles.length - 180);
+      }
+    }
+
+    /**
+     * Spawns a floating illuminated status callout above an event location.
+     */
+    spawnFloatText(x, y, text, color) {
+      this.floatingTexts.push({
+        x: x,
+        y: y,
+        text: String(text || ''),
+        color: color || '#bd3321',
+        vy: -42,
+        life: 1.25,
+        maxLife: 1.25
+      });
+      if (this.floatingTexts.length > 24) {
+        this.floatingTexts.shift();
+      }
+    }
+
+    _updateEffects(dt) {
+      var i;
+      for (i = this.particles.length - 1; i >= 0; i--) {
+        var pt = this.particles[i];
+        pt.life -= dt;
+        if (pt.life <= 0) {
+          this.particles.splice(i, 1);
+          continue;
         }
-      }
-      if (allDocked) {
-        this.recordClear(this.currentLevelIndex, this.elapsed);
-        if (this.audio) this.audio.playVictory();
-        this.showResultModal('win');
-        return;
+        pt.vy += (pt.gravity || 280) * dt;
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
       }
 
-      // Dormant ink grace period (e.g. 24s on Folio I Apprentice's Wharf)
+      for (i = this.floatingTexts.length - 1; i >= 0; i--) {
+        var ft = this.floatingTexts[i];
+        ft.life -= dt;
+        if (ft.life <= 0) {
+          this.floatingTexts.splice(i, 1);
+          continue;
+        }
+        ft.y += ft.vy * dt;
+        ft.vy *= 0.96;
+      }
+    }
+
+    /**
+     * Updates the dormant ink grace period and marginalia border encroachment.
+     */
+    updateInkBleed(dt) {
+      if (!this.level) return;
       var meta = this.level.meta || {};
       var grace =
         typeof this.level.inkGrace === 'number'
@@ -1052,11 +1124,50 @@
       if (this.elapsed > grace) {
         var bleedRate = typeof meta.inkBleedRate === 'number' ? meta.inkBleedRate : 0.65;
         this.inkBleed = Math.min(100, this.inkBleed + bleedRate * dt * 2.1);
-        if (this.inkBleed >= 100) {
-          this.failReason = 'Marginalia ink consumed the folio margins before the barges docked.';
-          if (this.audio) this.audio.playDefeat();
-          this.showResultModal('lose');
+
+        // Occasional drifting border ink droplet cue when bleed passes 45%
+        if (this.inkBleed > 45 && Math.random() < dt * 2.2) {
+          var side = Math.random() < 0.5 ? 6 : STAGE_W - 6;
+          this.spawnParticles(side, 80 + Math.random() * (STAGE_H - 160), 1, '#1a110a', 45, 10);
         }
+      }
+    }
+
+    /**
+     * Evaluates win (all barges docked) and loss (0 Quill Seals or 100% ink bleed) triggers.
+     */
+    checkWinLose() {
+      if (this.mode !== 'playing' || !this.level) return;
+
+      var barges = this.level.barges || [];
+      var allDocked = barges.length > 0;
+      for (var bi = 0; bi < barges.length; bi++) {
+        if (!barges[bi].docked) {
+          allDocked = false;
+          break;
+        }
+      }
+
+      if (allDocked) {
+        this.recordClear(this.currentLevelIndex, this.elapsed);
+        this.spawnParticles(STAGE_W * 0.5, STAGE_H * 0.42, 24, '#f8e49c', 220, 120);
+        this.spawnFloatText(STAGE_W * 0.5, STAGE_H * 0.36, 'FOLIO ILLUMINATED!', '#1d6b46');
+        if (this.audio) this.audio.playVictory();
+        this.showOverlay('win');
+        return;
+      }
+
+      if (this.quillSeals <= 0) {
+        this.failReason = 'All Quill Seals shattered beneath the ink.';
+        if (this.audio) this.audio.playDefeat();
+        this.showOverlay('fail', { reason: this.failReason });
+        return;
+      }
+
+      if (this.inkBleed >= 100) {
+        this.failReason = 'Marginalia ink consumed the folio margins before the barges docked.';
+        if (this.audio) this.audio.playDefeat();
+        this.showOverlay('fail', { reason: this.failReason });
       }
     }
 
@@ -1210,8 +1321,10 @@
         var prevX = b.x;
         var nextProgress = Math.max(0, Math.min(1, (b.progress || 0) + netRate * dt));
         b.x = b.startX + span * nextProgress;
+        b.dx = b.x - prevX;
+        b.dy = 0;
         b.progress = nextProgress;
-        b.vx = (b.x - prevX) / dt;
+        b.vx = b.dx / dt;
 
         // Reflect unwind visibly on linked capstans when current pushes barge back
         for (var k = 0; k < capstans.length; k++) {
@@ -1230,6 +1343,7 @@
         // Check docking threshold
         if (nextProgress >= 0.992) {
           b.x = b.targetX;
+          b.dx = 0;
           b.vx = 0;
           b.progress = 1;
           b.docked = true;
@@ -1243,6 +1357,8 @@
               capstans[lk].locked = true;
             }
           }
+          this.spawnParticles(b.x + (b.w || 150) * 0.5, b.y + 8, 16, '#f8e49c', 160, 110);
+          this.spawnFloatText(b.x + (b.w || 150) * 0.5, b.y - 36, b.id + ' DOCKED!', '#1d6b46');
           if (this.audio) {
             this.audio.playSealLock();
             this.audio.playBargeDock();
@@ -1265,11 +1381,91 @@
       }
       if (alignedCount > this._lastRingAlignedCount && this.audio) {
         this.audio.playRingAlign(alignedCount - 1, alignedCount === rings.length);
+        this.spawnFloatText(STAGE_W * 0.5, 118, 'Ring Aligned (' + alignedCount + '/' + rings.length + ')', '#b08020');
       }
       this._lastRingAlignedCount = alignedCount;
     }
 
-    _updatePlayer(dt) {
+    /**
+     * Applies carried displacement from moving barges or rotating puzzle-ring
+     * rim platforms so the scribe rides them cleanly without slipping.
+     */
+    applyCarrierMotion() {
+      var p = this.player;
+      var carrier = p.ridingPlat;
+      if (!p.grounded || !carrier) return;
+      if (typeof carrier.dx === 'number' && Number.isFinite(carrier.dx)) {
+        p.x += carrier.dx;
+      }
+      if (typeof carrier.dy === 'number' && Number.isFinite(carrier.dy)) {
+        p.y += carrier.dy;
+      }
+      p.x = Math.max(46, Math.min(STAGE_W - 46 - p.w, p.x));
+    }
+
+    /**
+     * Collects all currently solid one-way & masonry rectangles:
+     * - Standalone gilded masonry platforms
+     * - Active / warning fading marginalia ink ledges (excludes ghost state)
+     * - Rotating puzzle-ring rim platforms (via getPlatformRect projection)
+     * - Rideable moving river barge decks
+     * @returns {Array<Object>}
+     */
+    collectSolidRects() {
+      var rects = [];
+      if (!this.level) return rects;
+
+      var plats = this.level.platforms || [];
+      var i;
+      for (i = 0; i < plats.length; i++) {
+        var pl = plats[i];
+        if (!pl) continue;
+        var norm = NS.getPlatformRect ? NS.getPlatformRect(pl) : pl;
+        if (norm && norm.solid !== false && norm.active !== false && norm.state !== 'ghost') {
+          rects.push(norm);
+        }
+      }
+
+      var rings = this.level.rings || [];
+      for (i = 0; i < rings.length; i++) {
+        var rg = rings[i];
+        if (!rg) continue;
+        var rRects = typeof rg.getPlatformRects === 'function' ? rg.getPlatformRects() : [];
+        for (var j = 0; j < rRects.length; j++) {
+          var rr = rRects[j];
+          if (rr && rr.solid !== false && rr.active !== false && rr.state !== 'ghost') {
+            rects.push(rr);
+          }
+        }
+      }
+
+      var barges = this.level.barges || [];
+      for (i = 0; i < barges.length; i++) {
+        var b = barges[i];
+        if (!b) continue;
+        var bw = Number(b.w !== undefined ? b.w : b.width) || 154;
+        var bh = Number(b.h !== undefined ? b.h : b.height) || 48;
+        rects.push({
+          x: b.x + 12,
+          y: b.y + 8,
+          w: bw - 24,
+          h: 18,
+          solid: true,
+          active: true,
+          state: 'solid',
+          type: 'barge',
+          platform: b
+        });
+      }
+
+      return rects;
+    }
+
+    /**
+     * Updates player movement, coyote time, jump buffering, carrier motion,
+     * one-way platform riding, and canal fall recovery (-1 Quill Seal).
+     */
+    updatePlayer(dt) {
       var p = this.player;
       var moveLeft = Boolean(this.keys.KeyA || this.keys.ArrowLeft);
       var moveRight = Boolean(this.keys.KeyD || this.keys.ArrowRight);
@@ -1286,11 +1482,8 @@
       if (p.coyoteTimer > 0) p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
       if (p.jumpBuffer > 0) p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
 
-      // Carry rider delta if standing on a rotating rim platform
-      if (p.grounded && p.ridingPlat) {
-        if (typeof p.ridingPlat.dx === 'number') p.x += p.ridingPlat.dx;
-        if (typeof p.ridingPlat.dy === 'number') p.y += p.ridingPlat.dy;
-      }
+      // Carry rider delta if standing on a moving barge or rotating rim platform
+      this.applyCarrierMotion();
 
       // Jump execution with coyote time & jump buffer
       if (p.jumpBuffer > 0 && p.coyoteTimer > 0) {
@@ -1299,6 +1492,7 @@
         p.ridingPlat = null;
         p.coyoteTimer = 0;
         p.jumpBuffer = 0;
+        this.spawnParticles(p.x + p.w * 0.5, p.y + p.h, 6, '#e6d2a4', 75, 25);
         if (this.audio) this.audio.playJump();
       }
 
@@ -1316,21 +1510,17 @@
       p.grounded = false;
       p.ridingPlat = null;
 
-      var rects =
-        typeof this.level.getAllPlatformRects === 'function'
-          ? this.level.getAllPlatformRects()
-          : (this.level.platforms || []);
-
+      var rects = this.collectSolidRects();
       if (p.vy >= 0) {
         var newBottom = p.y + p.h;
         for (var i = 0; i < rects.length; i++) {
           var r = rects[i];
-          if (!r || r.solid === false || r.active === false || r.state === 'ghost') continue;
           var withinX = p.x + p.w - 4 > r.x && p.x + 4 < r.x + r.w;
-          if (withinX && prevBottom <= r.y + 10 && newBottom >= r.y) {
+          if (withinX && prevBottom <= r.y + 12 && newBottom >= r.y) {
             p.y = r.y - p.h;
-            if (!wasGrounded && p.vy > 120 && this.audio) {
-              this.audio.playLand(Math.min(1, p.vy / MAX_FALL_SPEED));
+            if (!wasGrounded && p.vy > 140) {
+              this.spawnParticles(p.x + p.w * 0.5, p.y + p.h, 5, '#d4bc88', 65, 20);
+              if (this.audio) this.audio.playLand(Math.min(1, p.vy / MAX_FALL_SPEED));
             }
             p.vy = 0;
             p.grounded = true;
@@ -1352,87 +1542,145 @@
         this._stepTimer = 0.24;
       }
 
-      // Recover safely to spawn with minor ink penalty if scribe slips into the river
-      if (p.y > STAGE_H + 20) {
+      // Canal fall check (dip into deep lapis basin OR drop below stage)
+      var fellInCanal = false;
+      var canals = this.level.canals || [];
+      for (var ci = 0; ci < canals.length; ci++) {
+        var cn = canals[ci];
+        if (
+          p.x + p.w * 0.5 > cn.x &&
+          p.x + p.w * 0.5 < cn.x + cn.w &&
+          p.y + p.h > cn.y + cn.h * 0.42 &&
+          p.y < cn.y + cn.h
+        ) {
+          fellInCanal = true;
+          break;
+        }
+      }
+
+      if (fellInCanal || p.y > STAGE_H + 20) {
+        this.spawnParticles(p.x + p.w * 0.5, Math.min(STAGE_H - 16, p.y + p.h * 0.5), 14, '#d9e6f6', 150, 120);
         var sp = this.level.spawn || { x: 96, y: 464 };
         p.x = sp.x;
         p.y = sp.y;
         p.vx = 0;
         p.vy = 0;
-        this._applyInkPenalty(12);
+        p.grounded = false;
+        p.ridingPlat = null;
+        this.damagePlayer(1, 'Swept into the lapis canal!', 0, 0, true);
       }
     }
 
-    _updateHazards(dt) {
+    _updatePlayer(dt) {
+      return this.updatePlayer(dt);
+    }
+
+    /**
+     * Updates patrolling ink serpents & pulsing wisps and checks knockback hits.
+     * @param {number} dt
+     * @param {boolean} [checkHits=false]
+     */
+    updateHazards(dt, checkHits) {
       var hazards = this.level.hazards || [];
       for (var i = 0; i < hazards.length; i++) {
         var h = hazards[i];
-        if (h.type === 'wisp' || h.type === 'orb' || h.type === 'blot') {
-          var bx = typeof h.baseX === 'number' ? h.baseX : h.x;
-          var by = typeof h.baseY === 'number' ? h.baseY : h.y;
-          var spd = Number(h.speed) || 1.6;
-          var ph = Number(h.phase) || 0;
-          h.x = bx + Math.sin(this.time * spd + ph) * (Number(h.ampX) || 0);
-          h.y = by + Math.cos(this.time * spd + ph) * (Number(h.ampY) || 0);
-        } else {
-          // Patrolling ink serpent
-          var minX = typeof h.minX === 'number' ? h.minX : 120;
-          var maxX = typeof h.maxX === 'number' ? h.maxX : STAGE_W - 120;
-          var vx = Number(h.vx) || 64;
-          h.x += vx * dt;
-          if (h.x <= minX) {
-            h.x = minX;
-            h.vx = Math.abs(vx);
-          } else if (h.x + (h.w || 64) >= maxX) {
-            h.x = maxX - (h.w || 64);
-            h.vx = -Math.abs(vx);
+        if (dt > 0) {
+          if (h.type === 'wisp' || h.type === 'orb' || h.type === 'blot') {
+            var bx = typeof h.baseX === 'number' ? h.baseX : h.x;
+            var by = typeof h.baseY === 'number' ? h.baseY : h.y;
+            var spd = Number(h.speed) || 1.6;
+            var ph = Number(h.phase) || 0;
+            h.x = bx + Math.sin(this.time * spd + ph) * (Number(h.ampX) || 0);
+            h.y = by + Math.cos(this.time * spd + ph) * (Number(h.ampY) || 0);
+          } else {
+            var minX = typeof h.minX === 'number' ? h.minX : 120;
+            var maxX = typeof h.maxX === 'number' ? h.maxX : STAGE_W - 120;
+            var vx = Number(h.vx) || 64;
+            h.x += vx * dt;
+            if (h.x <= minX) {
+              h.x = minX;
+              h.vx = Math.abs(vx);
+            } else if (h.x + (h.w || 64) >= maxX) {
+              h.x = maxX - (h.w || 64);
+              h.vx = -Math.abs(vx);
+            }
+            h.dir = h.vx < 0 ? -1 : 1;
           }
-          h.dir = h.vx < 0 ? -1 : 1;
         }
       }
-    }
 
-    _checkHazardCollisions() {
+      if (!checkHits) return;
       var p = this.player;
       if (p.invulnTimer > 0) return;
 
-      var hazards = this.level.hazards || [];
-      for (var i = 0; i < hazards.length; i++) {
-        var h = hazards[i];
+      for (var hi = 0; hi < hazards.length; hi++) {
+        var hz = hazards[hi];
         var hit = false;
-        if (h.type === 'wisp' || h.type === 'orb' || h.type === 'blot') {
-          var r = (h.r || 17) * 0.85;
-          hit = rectsOverlap(p.x + 4, p.y + 4, p.w - 8, p.h - 6, h.x - r, h.y - r, r * 2, r * 2);
+        if (hz.type === 'wisp' || hz.type === 'orb' || hz.type === 'blot') {
+          var r = (hz.r || 17) * 0.85;
+          hit = rectsOverlap(p.x + 4, p.y + 4, p.w - 8, p.h - 6, hz.x - r, hz.y - r, r * 2, r * 2);
         } else {
           hit = rectsOverlap(
             p.x + 4,
             p.y + 4,
             p.w - 8,
             p.h - 6,
-            h.x + 6,
-            h.y + 4,
-            (h.w || 64) - 12,
-            (h.h || 24) - 6
+            hz.x + 6,
+            hz.y + 4,
+            (hz.w || 64) - 12,
+            (hz.h || 24) - 6
           );
         }
         if (hit) {
-          this._applyInkPenalty(16);
-          p.vy = -290;
-          p.vx = (p.x < (h.x || 0) ? -1 : 1) * 180;
+          var knockDir = p.x + p.w * 0.5 < (hz.x || 0) ? -1 : 1;
+          this.damagePlayer(
+            1,
+            hz.type === 'wisp' ? 'Struck by an ink wisp!' : 'Bitten by a margin serpent!',
+            knockDir * 220,
+            -310,
+            false
+          );
           break;
         }
       }
     }
 
-    _applyInkPenalty(amount) {
-      this.hitsTaken++;
-      this.player.invulnTimer = INVULN_DURATION;
-      this.inkBleed = Math.min(100, this.inkBleed + (Number(amount) || 14));
+    _updateHazards(dt) {
+      return this.updateHazards(dt, false);
+    }
+
+    /**
+     * Inflicts Quill Seal damage with invulnerability blink, knockback, ink burst,
+     * floating status label, and audio sizzle.
+     */
+    damagePlayer(sealsLost, reason, knockX, knockY, ignoreInvuln) {
+      var p = this.player;
+      if (!ignoreInvuln && p.invulnTimer > 0) return false;
+
+      var loss = Math.max(1, Number(sealsLost) || 1);
+      this.hitsTaken += loss;
+      this.quillSeals = Math.max(0, this.quillSeals - loss);
+      p.invulnTimer = INVULN_DURATION;
+      this.inkBleed = Math.min(100, this.inkBleed + 12);
+
+      if (knockX) p.vx = knockX;
+      if (knockY) p.vy = knockY;
+      p.grounded = false;
+      p.ridingPlat = null;
+
+      this.spawnParticles(p.x + p.w * 0.5, p.y + p.h * 0.4, 14, '#1a110a', 175, 95);
+      this.spawnFloatText(p.x + p.w * 0.5, p.y - 12, '-' + loss + ' Quill Seal', '#bd3321');
+      if (reason) this.failReason = reason;
       if (this.audio) this.audio.playInkDamage();
+      return true;
+    }
+
+    _applyInkPenalty(amount) {
+      return this.damagePlayer(1, '', 0, 0, false);
     }
 
     /* ----------------------------------------------------------------------
-       Canvas Rendering
+       Canvas Rendering & Top Illuminated HUD Bar
        ---------------------------------------------------------------------- */
 
     render() {
@@ -1453,7 +1701,13 @@
         if (NS.drawCanal) NS.drawCanal(ctx, canals[ci], this.time);
       }
 
-      // 3. Dashed animated gear couplings
+      // 3. Pulsing mooring target pier posts
+      var moorings = this.level.moorings || [];
+      for (var mi = 0; mi < moorings.length; mi++) {
+        if (NS.drawMooringTarget) NS.drawMooringTarget(ctx, moorings[mi], this.time);
+      }
+
+      // 4. Dashed animated gear couplings
       var couplings = this.level.couplings || [];
       for (var cpi = 0; cpi < couplings.length; cpi++) {
         var cp = couplings[cpi];
@@ -1467,22 +1721,16 @@
         }
       }
 
-      // 4. Overhead concentric astrolabe puzzle rings + rim platforms
+      // 5. Overhead concentric astrolabe puzzle rings + carried rim platforms
       var rings = this.level.rings || [];
       for (var ri = 0; ri < rings.length; ri++) {
         if (NS.drawPuzzleRing) NS.drawPuzzleRing(ctx, rings[ri], this.time);
       }
 
-      // 5. Solid gilded masonry & fading marginalia ink platforms
+      // 6. Solid gilded masonry & fading marginalia ink platforms
       var platforms = this.level.platforms || [];
       for (var pi = 0; pi < platforms.length; pi++) {
         if (NS.drawPlatform) NS.drawPlatform(ctx, platforms[pi], this.time);
-      }
-
-      // 6. Pulsing mooring target pier posts
-      var moorings = this.level.moorings || [];
-      for (var mi = 0; mi < moorings.length; mi++) {
-        if (NS.drawMooringTarget) NS.drawMooringTarget(ctx, moorings[mi], this.time);
       }
 
       // 7. Gilded heavy river barges
@@ -1506,24 +1754,64 @@
       // 10. Animated hooded scribe protagonist
       if (NS.drawPlayer) NS.drawPlayer(ctx, this.player, this.time);
 
-      // 11. Creeping marginalia border ink encroachment
+      // 11. Particles & floating status callouts
+      this._renderEffects(ctx);
+
+      // 12. Creeping marginalia border ink encroachment
       if (NS.drawMarginaliaEncroachment && this.inkBleed > 0) {
         NS.drawMarginaliaEncroachment(ctx, this.inkBleed, STAGE_W, STAGE_H, this.time);
       }
 
-      // 12. Subtle manuscript HUD ribbon (only during active play)
+      // 13. Top illuminated HUD bar
       if (this.mode === 'playing') {
-        this._renderHudRibbon(ctx);
+        this.renderHud(ctx);
       }
     }
 
-    _renderHudRibbon(ctx) {
-      var meta = this.level.meta || { folio: 'I', title: 'Folio I' };
-      var barges = this.level.barges || [];
-      var docked = 0;
-      for (var i = 0; i < barges.length; i++) {
-        if (barges[i].docked) docked++;
+    _renderEffects(ctx) {
+      var i;
+      for (i = 0; i < this.particles.length; i++) {
+        var pt = this.particles[i];
+        var alpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r * (0.4 + alpha * 0.6), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
+
+      ctx.save();
+      ctx.font = 'bold 14px "Palatino Linotype", Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (i = 0; i < this.floatingTexts.length; i++) {
+        var ft = this.floatingTexts[i];
+        var fAlpha = Math.max(0, Math.min(1, ft.life / (ft.maxLife * 0.65)));
+        ctx.globalAlpha = fAlpha;
+        ctx.strokeStyle = 'rgba(252, 245, 227, 0.92)';
+        ctx.lineWidth = 4;
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+      ctx.restore();
+    }
+
+    /**
+     * Draws the illuminated top HUD bar leaving room on the right for the
+     * always-visible HTML Home, Restart [R], and Audio [M] buttons.
+     */
+    renderHud(ctx) {
+      var meta = this.level.meta || { folio: 'I', title: 'Folio I', currentStrength: 16 };
+      var barges = this.level.barges || [];
+      var rings = this.level.rings || [];
+      var docked = 0;
+      var aligned = 0;
+      var i;
+      for (i = 0; i < barges.length; i++) if (barges[i].docked) docked++;
+      for (i = 0; i < rings.length; i++) if (rings[i].aligned) aligned++;
 
       var grace =
         typeof this.level.inkGrace === 'number'
@@ -1532,36 +1820,124 @@
             ? this.level.dormantInkGrace
             : 0;
       var graceLeft = Math.max(0, grace - this.elapsed);
+      var currentMag = Math.round((meta.currentStrength || 16) * (1 + this.activeSurge));
+      var surging = this.activeSurge > 0.15;
 
       ctx.save();
-      ctx.fillStyle = 'rgba(252, 245, 227, 0.9)';
-      ctx.strokeStyle = '#755110';
-      ctx.lineWidth = 1.6;
-      ctx.fillRect(46, 16, 466, 36);
-      ctx.strokeRect(46, 16, 466, 36);
 
-      ctx.font = 'bold 14px "Palatino Linotype", Georgia, serif';
+      // Main HUD parchment strip (stops cleanly before top-right buttons)
+      var bx = 38;
+      var by = 14;
+      var bw = 928;
+      var bh = 40;
+      ctx.fillStyle = 'rgba(252, 245, 227, 0.92)';
+      ctx.strokeStyle = '#755110';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeRect(bx, by, bw, bh);
+
+      // Gold top highlight rule
+      ctx.fillStyle = '#d4a333';
+      ctx.fillRect(bx + 1, by + 1, bw - 2, 2.5);
+
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
+
+      // Folio Title
+      ctx.font = 'bold 14.5px "Palatino Linotype", Georgia, serif';
       ctx.fillStyle = '#1f4485';
-      ctx.fillText('Folio ' + meta.folio + ' · ' + meta.title, 60, 34);
+      ctx.fillText('Folio ' + meta.folio + ' · ' + meta.title, bx + 14, by + 21);
 
-      ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
-      ctx.fillStyle = '#2b1c11';
-      ctx.fillText('⏱ ' + formatTime(this.elapsed), 288, 34);
-      ctx.fillStyle = docked === barges.length ? '#1d6b46' : '#bd3321';
-      ctx.fillText('⚓ ' + docked + '/' + barges.length, 368, 34);
-
-      // Ink bleed / grace status
-      if (graceLeft > 0) {
-        ctx.fillStyle = '#1d6b46';
-        ctx.fillText('Grace ' + Math.ceil(graceLeft) + 's', 426, 34);
-      } else {
-        ctx.fillStyle = this.inkBleed > 65 ? '#bd3321' : '#5a4129';
-        ctx.fillText('Ink ' + Math.round(this.inkBleed) + '%', 426, 34);
+      // Divider
+      function drawSep(sx) {
+        ctx.strokeStyle = 'rgba(90, 65, 41, 0.28)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(sx, by + 8);
+        ctx.lineTo(sx, by + bh - 8);
+        ctx.stroke();
       }
 
+      // Quill Seals pips
+      drawSep(bx + 258);
+      ctx.font = 'bold 11px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = '#5a4129';
+      ctx.fillText('SEALS', bx + 272, by + 14);
+      for (var s = 0; s < this.maxQuillSeals; s++) {
+        var active = s < this.quillSeals;
+        ctx.beginPath();
+        ctx.arc(bx + 280 + s * 18, by + 28, 6, 0, Math.PI * 2);
+        ctx.fillStyle = active ? '#bd3321' : 'rgba(90, 65, 41, 0.2)';
+        ctx.fill();
+        ctx.strokeStyle = active ? '#f8e49c' : 'rgba(90, 65, 41, 0.45)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+
+      // River Current readout
+      drawSep(bx + 344);
+      ctx.font = 'bold 11px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = '#5a4129';
+      ctx.fillText('CURRENT', bx + 358, by + 14);
+      ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
+      ctx.fillStyle = surging ? '#bd3321' : '#1f4485';
+      ctx.fillText(currentMag + (surging ? ' ▲ SURGE' : ' kn'), bx + 358, by + 28);
+
+      // Barges & Rings readout
+      drawSep(bx + 472);
+      ctx.font = 'bold 11px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = '#5a4129';
+      ctx.fillText('BARGES & RINGS', bx + 486, by + 14);
+      ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
+      ctx.fillStyle = docked === barges.length ? '#1d6b46' : '#2b1c11';
+      ctx.fillText(
+        '⚓ ' + docked + '/' + barges.length + (rings.length > 0 ? '  ◉ ' + aligned + '/' + rings.length : '  (No Rings)'),
+        bx + 486,
+        by + 28
+      );
+
+      // Ink Bleed bar / Grace timer
+      drawSep(bx + 662);
+      ctx.font = 'bold 11px "Palatino Linotype", Georgia, serif';
+      ctx.fillStyle = '#5a4129';
+      ctx.fillText(graceLeft > 0 ? 'GRACE PERIOD' : 'INK BLEED', bx + 676, by + 14);
+
+      var barX = bx + 676;
+      var barY = by + 24;
+      var barW = 148;
+      var barH = 8;
+      ctx.fillStyle = 'rgba(43, 28, 17, 0.16)';
+      ctx.fillRect(barX, barY, barW, barH);
+      if (graceLeft > 0) {
+        var gPct = Math.max(0, Math.min(1, graceLeft / Math.max(1, grace)));
+        ctx.fillStyle = '#1d6b46';
+        ctx.fillRect(barX, barY, barW * gPct, barH);
+        ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
+        ctx.fillStyle = '#1d6b46';
+        ctx.fillText(Math.ceil(graceLeft) + 's', barX + barW + 8, by + 28);
+      } else {
+        var pct = Math.max(0, Math.min(1, this.inkBleed / 100));
+        ctx.fillStyle = pct > 0.65 ? '#bd3321' : pct > 0.35 ? '#d4a333' : '#5a4129';
+        ctx.fillRect(barX, barY, barW * pct, barH);
+        ctx.font = 'bold 11px ui-monospace, Menlo, Consolas, monospace';
+        ctx.fillStyle = pct > 0.65 ? '#bd3321' : '#2b1c11';
+        ctx.fillText(Math.round(this.inkBleed) + '%', barX + barW + 8, by + 28);
+      }
+      ctx.strokeStyle = '#755110';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX, barY, barW, barH);
+
+      // Elapsed time badge
+      ctx.font = 'bold 12px ui-monospace, Menlo, Consolas, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#2b1c11';
+      ctx.fillText(formatTime(this.elapsed), bx + bw - 12, by + 16);
+
       ctx.restore();
+    }
+
+    _renderHudRibbon(ctx) {
+      return this.renderHud(ctx);
     }
 
     /**
