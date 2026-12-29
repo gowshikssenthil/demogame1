@@ -619,6 +619,38 @@
       },
 
       /**
+       * Sets the ring angle deterministically (used by coupled capstan/barge sync).
+       * Unlike rotate(), does not permanently lock when autoLock is false, allowing
+       * the ring to unwind visibly when river current pushes an unsealed capstan back.
+       * @param {number} rad - Target world angle in radians
+       * @param {boolean} [lockWhenAligned] - Override autoLock behavior
+       * @returns {boolean} True if this update just transitioned into aligned state
+       */
+      setAngle: function (rad, lockWhenAligned) {
+        var nextAngle = Number(rad) || 0;
+        this.prevAngle = this.angle;
+        this.angle = nextAngle;
+        this.rotation = nextAngle;
+        this.deltaAngle = nextAngle - this.prevAngle;
+
+        var wasAligned = this.aligned;
+        this.aligned = this.isAligned();
+        var shouldLock =
+          lockWhenAligned !== undefined ? Boolean(lockWhenAligned) : this.autoLock;
+
+        if (this.aligned && shouldLock) {
+          this.locked = true;
+          this.solved = true;
+        } else if (!shouldLock) {
+          this.locked = Boolean(this.aligned && this.forceLocked);
+          this.solved = this.aligned;
+        }
+
+        this.syncPlatforms();
+        return this.aligned && !wasAligned;
+      },
+
+      /**
        * Rotates the ring by delta radians (respecting lock state unless forced).
        * @param {number} deltaRad
        * @param {boolean} [force=false]
@@ -670,16 +702,1080 @@
     return ring;
   }
 
+  /**
+   * Computes normalized haul progress [0..1] for a barge moving from startX toward targetX.
+   * @param {Object} barge
+   * @returns {number}
+   */
+  function getBargeProgress(barge) {
+    if (!barge) return 0;
+    var startX = typeof barge.startX === 'number' ? barge.startX : barge.x;
+    var targetX = typeof barge.targetX === 'number' ? barge.targetX : startX;
+    var span = targetX - startX;
+    if (Math.abs(span) < 0.001) return barge.docked ? 1 : 0;
+    var raw = (barge.x - startX) / span;
+    var clamped = Math.max(0, Math.min(1, raw));
+    barge.progress = clamped;
+    return clamped;
+  }
+
+  /**
+   * Recomputes every coupled puzzle ring's exact rotational angle from live
+   * barge/capstan progress (deterministic momentum summing, including unwind
+   * whenever river current pushes an unsealed capstan back).
+   *
+   * Also refreshes level.couplings visual states (active, direction, tension)
+   * for drawGearCoupling().
+   *
+   * @param {Object} level
+   * @returns {Object} The updated level
+   */
+  function syncCouplings(level) {
+    if (!level) return level;
+
+    var bargesById = {};
+    var capstansById = {};
+    var ringsById = {};
+    var i;
+
+    var barges = Array.isArray(level.barges) ? level.barges : [];
+    for (i = 0; i < barges.length; i++) {
+      var b = barges[i];
+      getBargeProgress(b);
+      if (b.id !== undefined && b.id !== null) bargesById[b.id] = b;
+    }
+
+    var capstans = Array.isArray(level.capstans) ? level.capstans : [];
+    for (i = 0; i < capstans.length; i++) {
+      var c = capstans[i];
+      if (c.id !== undefined && c.id !== null) capstansById[c.id] = c;
+    }
+
+    var rings = Array.isArray(level.rings) ? level.rings : [];
+    for (i = 0; i < rings.length; i++) {
+      var r = rings[i];
+      if (r.id !== undefined && r.id !== null) ringsById[r.id] = r;
+    }
+
+    // First pass: direct rings driven by one or more barges/capstans
+    for (i = 0; i < rings.length; i++) {
+      var ring = rings[i];
+      if (ring.differential) continue;
+      if (!Array.isArray(ring.sources) || ring.sources.length === 0) continue;
+
+      var weightedSum = 0;
+      var totalWeight = 0;
+      for (var s = 0; s < ring.sources.length; s++) {
+        var src = ring.sources[s];
+        var w = typeof src.weight === 'number' ? src.weight : 1;
+        var p = 0;
+        if (src.bargeId !== undefined && bargesById[src.bargeId]) {
+          p = bargesById[src.bargeId].progress || 0;
+        } else if (src.capstanId !== undefined && capstansById[src.capstanId]) {
+          p = Math.max(0, Math.min(1, Number(capstansById[src.capstanId].progress) || 0));
+        }
+        weightedSum += p * w;
+        totalWeight += w;
+      }
+
+      var norm = totalWeight > 0 ? weightedSum / totalWeight : 0;
+      var startOff = typeof ring.startOffset === 'number' ? ring.startOffset : Math.PI;
+      var targetAng = Number(ring.targetAngle) || 0;
+      // At norm=0 ring sits at targetAngle + startOffset; at norm=1 ring snaps to targetAngle (0 = zenith)
+      var nextAngle = targetAng + (1 - norm) * startOff;
+      var allDocked = norm >= 0.995;
+
+      ring.momentumProgress = norm;
+      ring.setAngle(nextAngle, allDocked);
+      if (allDocked) {
+        ring.aligned = true;
+        ring.locked = true;
+        ring.solved = true;
+      } else {
+        ring.locked = false;
+        ring.solved = false;
+      }
+    }
+
+    // Second pass: differential rings (e.g. R2 summing momentum across R1/R3 or all three barges)
+    for (i = 0; i < rings.length; i++) {
+      var dRing = rings[i];
+      if (!dRing.differential || !Array.isArray(dRing.sources) || dRing.sources.length === 0) {
+        continue;
+      }
+
+      var dWeighted = 0;
+      var dTotal = 0;
+      var dDelta = 0;
+      for (var ds = 0; ds < dRing.sources.length; ds++) {
+        var dSrc = dRing.sources[ds];
+        var dw = typeof dSrc.weight === 'number' ? dSrc.weight : 1;
+        var dp = 0;
+        if (dSrc.ringId !== undefined && ringsById[dSrc.ringId]) {
+          dp = ringsById[dSrc.ringId].momentumProgress || 0;
+          dDelta += (ringsById[dSrc.ringId].deltaAngle || 0) * dw;
+        } else if (dSrc.bargeId !== undefined && bargesById[dSrc.bargeId]) {
+          dp = bargesById[dSrc.bargeId].progress || 0;
+        } else if (dSrc.capstanId !== undefined && capstansById[dSrc.capstanId]) {
+          dp = Math.max(0, Math.min(1, Number(capstansById[dSrc.capstanId].progress) || 0));
+        }
+        dWeighted += dp * dw;
+        dTotal += dw;
+      }
+
+      var dNorm = dTotal > 0 ? dWeighted / dTotal : 0;
+      var dStartOff = typeof dRing.startOffset === 'number' ? dRing.startOffset : Math.PI * 1.5;
+      var dTargetAng = Number(dRing.targetAngle) || 0;
+      var dAngle = dTargetAng + (1 - dNorm) * dStartOff;
+      var dDocked = dNorm >= 0.995;
+
+      dRing.momentumProgress = dNorm;
+      dRing.summedDelta = dDelta;
+      dRing.setAngle(dAngle, dDocked);
+      if (dDocked) {
+        dRing.aligned = true;
+        dRing.locked = true;
+        dRing.solved = true;
+      } else {
+        dRing.locked = false;
+        dRing.solved = false;
+      }
+    }
+
+    // Update visual coupling descriptors for drawGearCoupling()
+    var couplings = Array.isArray(level.couplings) ? level.couplings : [];
+    for (i = 0; i < couplings.length; i++) {
+      var cp = couplings[i];
+      var srcRing = cp.fromRingId !== undefined ? ringsById[cp.fromRingId] : null;
+      var dstRing = cp.toRingId !== undefined ? ringsById[cp.toRingId] : null;
+      var srcBarge = cp.bargeId !== undefined ? bargesById[cp.bargeId] : null;
+      var srcCap = cp.capstanId !== undefined ? capstansById[cp.capstanId] : null;
+
+      var unwinding = false;
+      var energizing = false;
+      if (srcCap && (srcCap.turning || srcCap.cranking)) energizing = true;
+      if (srcCap && srcCap.unwinding) unwinding = true;
+      if (srcBarge && srcBarge.vx !== undefined) {
+        var haulDir = (srcBarge.targetX - srcBarge.startX) >= 0 ? 1 : -1;
+        if (srcBarge.vx * haulDir < -1.5) unwinding = true;
+        else if (srcBarge.vx * haulDir > 1.5) energizing = true;
+      }
+      if (srcRing && Math.abs(srcRing.deltaAngle || 0) > 0.0005) {
+        if ((srcRing.momentumProgress || 0) < 0.99 && (srcRing.deltaAngle * (srcRing.startOffset > 0 ? 1 : -1)) > 0) {
+          unwinding = true;
+        } else {
+          energizing = true;
+        }
+      }
+
+      cp.active = energizing || unwinding || Boolean((dstRing && dstRing.aligned) || (srcBarge && srcBarge.docked));
+      cp.direction = unwinding ? -1 : 1;
+      cp.tension = unwinding ? 0.92 : energizing ? 0.65 : 0.18;
+    }
+
+    return level;
+  }
+
+  /**
+   * Resolves a level metadata entry from an index, id, or meta object.
+   * @param {number|Object} [metaOrIndex=0]
+   * @returns {Object}
+   */
+  function resolveMeta(metaOrIndex) {
+    if (typeof metaOrIndex === 'object' && metaOrIndex !== null) {
+      return metaOrIndex;
+    }
+    var idx = Math.max(0, Math.min(LEVEL_META.length - 1, Math.floor(Number(metaOrIndex) || 0)));
+    return LEVEL_META[idx];
+  }
+
+  /**
+   * Builds a standard single-screen (1280×720) two-capstan folio level.
+   * Supports 1–2 barges, 0–2 overhead coupled brass puzzle rings with carried
+   * rim platforms, optional fading marginalia ink ledges, and ink hazards.
+   *
+   * Coupled rings rotate deterministically from linked capstan/barge progress:
+   * turning pulls rings into zenith alignment (0 rad); current pushing back an
+   * unsealed capstan unwinds the coupled ring(s) visibly.
+   *
+   * @param {number|Object} [metaOrIndex=0]
+   * @param {Object} [options]
+   * @returns {Object} Complete level definition ready for game.js & sprites.js
+   */
+  function buildStandardTwoCapstan(metaOrIndex, options) {
+    var meta = resolveMeta(metaOrIndex);
+    var opts = options || {};
+    var idx = typeof meta.index === 'number' ? meta.index : 0;
+    var twoBarges = Boolean(opts.twoBarges || meta.bargeCount >= 2);
+    var ringCount =
+      typeof opts.ringCount === 'number' ? opts.ringCount : Math.min(2, meta.ringCount || 0);
+
+    var canals = [
+      {
+        id: 'canal-main',
+        x: 240,
+        y: 556,
+        w: 800,
+        h: 112,
+        current: meta.currentStrength || 26,
+        flow: 1,
+        dir: 1,
+        surgeInterval: meta.surgeInterval || 0,
+        surgeStrength: meta.surgeStrength || 0,
+        surge: 0
+      }
+    ];
+
+    var barges = [
+      {
+        id: 'B1',
+        x: 780,
+        y: 526,
+        w: 174,
+        h: 52,
+        startX: 780,
+        targetX: 292,
+        haulDir: -1,
+        vx: 0,
+        progress: 0,
+        docked: false,
+        bowSide: 'left',
+        capstanIds: twoBarges ? ['C1'] : ['C1', 'C2'],
+        canalId: 'canal-main'
+      }
+    ];
+
+    var moorings = [
+      {
+        id: 'M1',
+        bargeId: 'B1',
+        x: 288,
+        y: 520,
+        w: 72,
+        tolerance: 34,
+        docked: false
+      }
+    ];
+
+    if (twoBarges) {
+      // Secondary elevated upper aqueduct lane for dual-barge folios
+      canals.push({
+        id: 'canal-upper',
+        x: 420,
+        y: 356,
+        w: 440,
+        h: 64,
+        current: Math.round((meta.currentStrength || 36) * 0.85),
+        flow: -1,
+        dir: -1,
+        surgeInterval: meta.surgeInterval || 0,
+        surgeStrength: Math.round((meta.surgeStrength || 20) * 0.85),
+        surge: 0
+      });
+      barges.push({
+        id: 'B2',
+        x: 462,
+        y: 326,
+        w: 146,
+        h: 44,
+        startX: 462,
+        targetX: 684,
+        haulDir: 1,
+        vx: 0,
+        progress: 0,
+        docked: false,
+        bowSide: 'right',
+        capstanIds: ['C2'],
+        canalId: 'canal-upper'
+      });
+      moorings.push({
+        id: 'M2',
+        bargeId: 'B2',
+        x: 822,
+        y: 344,
+        w: 66,
+        tolerance: 34,
+        docked: false
+      });
+    }
+
+    var capstans = [
+      {
+        id: 'C1',
+        x: 152,
+        y: 466,
+        baseY: 520,
+        radius: 34,
+        angle: 0,
+        progress: 0,
+        turning: false,
+        unwinding: false,
+        locked: false,
+        sealed: false,
+        sealLocked: false,
+        tension: 0.25,
+        bargeId: 'B1',
+        barge: barges[0],
+        haulRate: 0.24,
+        promptText: 'Crank B1'
+      },
+      {
+        id: 'C2',
+        x: 1128,
+        y: 466,
+        baseY: 520,
+        radius: 34,
+        angle: 0,
+        progress: 0,
+        turning: false,
+        unwinding: false,
+        locked: false,
+        sealed: false,
+        sealLocked: false,
+        tension: 0.25,
+        bargeId: twoBarges ? 'B2' : 'B1',
+        barge: twoBarges ? barges[1] : barges[0],
+        haulRate: 0.22,
+        promptText: twoBarges ? 'Crank B2' : 'Assist Winch'
+      }
+    ];
+
+    // Base solid masonry quays + stepped upper access ledges
+    var platforms = [
+      { id: 'quay-left', x: 52, y: 520, w: 192, h: 148, type: 'solid' },
+      { id: 'quay-right', x: 1036, y: 520, w: 192, h: 148, type: 'solid' },
+      { id: 'step-left', x: 184, y: 424, w: 148, h: 24, type: 'solid' },
+      { id: 'step-right', x: 948, y: 424, w: 148, h: 24, type: 'solid' }
+    ];
+
+    // Middle bridge platforms (swap to cycling fading marginalia ledges on Folios III+)
+    if (meta.hasFadingLedges) {
+      var solidDur = Math.max(1.8, 3.0 - idx * 0.12);
+      var warnDur = Math.max(0.85, 1.3 - idx * 0.04);
+      var fadedDur = Math.min(2.2, 1.5 + idx * 0.08);
+      platforms.push(
+        makeFading({
+          id: 'fade-mid-l',
+          x: 378,
+          y: 432,
+          w: 132,
+          h: 22,
+          solidDuration: solidDur,
+          warningDuration: warnDur,
+          fadedDuration: fadedDur,
+          phase: 0
+        }),
+        makeFading({
+          id: 'fade-mid-c',
+          x: 574,
+          y: 386,
+          w: 132,
+          h: 22,
+          solidDuration: solidDur,
+          warningDuration: warnDur,
+          fadedDuration: fadedDur,
+          phase: 1.6
+        }),
+        makeFading({
+          id: 'fade-mid-r',
+          x: 770,
+          y: 432,
+          w: 132,
+          h: 22,
+          solidDuration: solidDur,
+          warningDuration: warnDur,
+          fadedDuration: fadedDur,
+          phase: 3.1
+        })
+      );
+    } else {
+      platforms.push(
+        { id: 'mid-l', x: 384, y: 438, w: 146, h: 24, type: 'solid' },
+        { id: 'mid-c', x: 568, y: 394, w: 144, h: 24, type: 'solid' },
+        { id: 'mid-r', x: 750, y: 438, w: 146, h: 24, type: 'solid' }
+      );
+    }
+
+    // Coupled overhead astrolabe puzzle rings
+    var rings = [];
+    var couplings = [];
+
+    if (ringCount === 1) {
+      var r1 = createPuzzleRing({
+        id: 'R1',
+        x: 640,
+        y: 196,
+        radius: 62,
+        angle: -Math.PI,
+        targetAngle: 0,
+        alignTolerance: 0.14,
+        autoLock: false,
+        label: 'Ring I · B1',
+        platforms: [
+          { id: 'r1-p1', angle: 0, w: 74, h: 16, radiusOffset: 14 },
+          { id: 'r1-p2', angle: Math.PI, w: 74, h: 16, radiusOffset: 14 }
+        ]
+      });
+      r1.startOffset = -Math.PI;
+      r1.sources = [{ bargeId: 'B1', capstanId: 'C1', weight: 1 }];
+      rings.push(r1);
+
+      couplings.push(
+        {
+          id: 'cp-c1-r1',
+          from: { x: capstans[0].x, y: capstans[0].y },
+          to: { x: r1.x - r1.radius, y: r1.y + 8 },
+          capstanId: 'C1',
+          bargeId: 'B1',
+          toRingId: 'R1',
+          label: 'C1 → R1'
+        },
+        {
+          id: 'cp-c2-r1',
+          from: { x: capstans[1].x, y: capstans[1].y },
+          to: { x: r1.x + r1.radius, y: r1.y + 8 },
+          capstanId: 'C2',
+          bargeId: twoBarges ? 'B2' : 'B1',
+          toRingId: 'R1',
+          label: 'C2 → R1'
+        }
+      );
+    } else if (ringCount >= 2) {
+      var ra = createPuzzleRing({
+        id: 'R1',
+        x: 430,
+        y: 192,
+        radius: 56,
+        angle: -Math.PI,
+        targetAngle: 0,
+        alignTolerance: 0.14,
+        autoLock: false,
+        label: 'Ring I · C1',
+        platforms: [
+          { id: 'r1-p1', angle: 0, w: 68, h: 16, radiusOffset: 14 }
+        ]
+      });
+      ra.startOffset = -Math.PI;
+      ra.sources = [{ bargeId: 'B1', capstanId: 'C1', weight: 1 }];
+
+      var rb = createPuzzleRing({
+        id: 'R2',
+        x: 850,
+        y: 192,
+        radius: 56,
+        angle: Math.PI,
+        targetAngle: 0,
+        alignTolerance: 0.14,
+        autoLock: false,
+        differential: !twoBarges,
+        label: twoBarges ? 'Ring II · C2' : 'Ring II · Σ',
+        platforms: [
+          { id: 'r2-p1', angle: 0, w: 68, h: 16, radiusOffset: 14 }
+        ]
+      });
+      rb.startOffset = Math.PI;
+      rb.sources = twoBarges
+        ? [{ bargeId: 'B2', capstanId: 'C2', weight: 1 }]
+        : [
+            { ringId: 'R1', weight: 0.5 },
+            { capstanId: 'C2', weight: 0.5 }
+          ];
+
+      rings.push(ra, rb);
+
+      couplings.push(
+        {
+          id: 'cp-c1-r1',
+          from: { x: capstans[0].x, y: capstans[0].y },
+          to: { x: ra.x - ra.radius, y: ra.y + 8 },
+          capstanId: 'C1',
+          bargeId: 'B1',
+          toRingId: 'R1',
+          label: 'C1 → R1'
+        },
+        {
+          id: 'cp-c2-r2',
+          from: { x: capstans[1].x, y: capstans[1].y },
+          to: { x: rb.x + rb.radius, y: rb.y + 8 },
+          capstanId: 'C2',
+          bargeId: twoBarges ? 'B2' : 'B1',
+          toRingId: 'R2',
+          label: 'C2 → R2'
+        },
+        {
+          id: 'cp-r1-r2',
+          from: { x: ra.x + ra.radius, y: ra.y },
+          to: { x: rb.x - rb.radius, y: rb.y },
+          fromRingId: 'R1',
+          toRingId: 'R2',
+          label: '1:1'
+        }
+      );
+    }
+
+    // Progressive patrolling ink serpents & pulsing ink wisps
+    var hazards = [];
+    var hCount = typeof opts.hazardCount === 'number' ? opts.hazardCount : meta.hazardCount || 0;
+    if (hCount >= 1) {
+      hazards.push({
+        id: 'H1',
+        type: 'serpent',
+        x: 610,
+        y: 368,
+        w: 64,
+        h: 24,
+        minX: 548,
+        maxX: 716,
+        vx: 58 + idx * 5,
+        dir: 1,
+        phase: 0
+      });
+    }
+    if (hCount >= 2) {
+      hazards.push({
+        id: 'H2',
+        type: 'wisp',
+        x: 342,
+        y: 320,
+        r: 17,
+        baseX: 342,
+        baseY: 320,
+        ampX: 0,
+        ampY: 54,
+        speed: 1.5,
+        phase: 1.1
+      });
+    }
+    if (hCount >= 3) {
+      hazards.push({
+        id: 'H3',
+        type: 'wisp',
+        x: 938,
+        y: 320,
+        r: 17,
+        baseX: 938,
+        baseY: 320,
+        ampX: 0,
+        ampY: 54,
+        speed: 1.65,
+        phase: 2.7
+      });
+    }
+
+    var level = {
+      width: 1280,
+      height: 720,
+      meta: meta,
+      layout: 'standard-two-capstan',
+      spawn: { x: 98, y: 468 },
+      platforms: platforms,
+      canals: canals,
+      barges: barges,
+      moorings: moorings,
+      capstans: capstans,
+      rings: rings,
+      couplings: couplings,
+      hazards: hazards,
+      syncCouplings: function () {
+        return syncCouplings(this);
+      },
+      getAllPlatformRects: function () {
+        var list = [];
+        for (var p = 0; p < this.platforms.length; p++) {
+          list.push(getPlatformRect(this.platforms[p]));
+        }
+        for (var rg = 0; rg < this.rings.length; rg++) {
+          var ringRects = this.rings[rg].getPlatformRects();
+          for (var rr = 0; rr < ringRects.length; rr++) {
+            list.push(ringRects[rr]);
+          }
+        }
+        return list;
+      }
+    };
+
+    syncCouplings(level);
+    return level;
+  }
+
+  /**
+   * Builds a grand three-tier aqueduct finale folio (1280×720) with:
+   * - Three coupled capstans (C1, C2, C3) and three gilded barges (B1, B2, B3)
+   * - Three top astrolabe puzzle rings (R1, R2, R3) with carried rim platforms
+   *   where central differential ring R2 deterministically sums rotational
+   *   momentum across R1, B2, and R3 (all three barges!) so every ring aligns
+   *   at 12 o'clock exactly when all barges dock, and unwinds visibly whenever
+   *   current pushes any unsealed capstan back.
+   *
+   * @param {number|Object} [metaOrIndex=9]
+   * @param {Object} [options]
+   * @returns {Object} Complete level definition ready for game.js & sprites.js
+   */
+  function buildTripleAqueduct(metaOrIndex, options) {
+    var meta = resolveMeta(metaOrIndex !== undefined ? metaOrIndex : 9);
+    var opts = options || {};
+    var idx = typeof meta.index === 'number' ? meta.index : 9;
+    var baseCurrent = meta.currentStrength || 52;
+
+    /* Three aqueduct river channels */
+    var canals = [
+      {
+        id: 'canal-west',
+        x: 164,
+        y: 572,
+        w: 444,
+        h: 98,
+        current: baseCurrent,
+        flow: 1,
+        dir: 1,
+        surgeInterval: meta.surgeInterval || 4.8,
+        surgeStrength: meta.surgeStrength || 36,
+        surge: 0
+      },
+      {
+        id: 'canal-center',
+        x: 416,
+        y: 368,
+        w: 448,
+        h: 66,
+        current: Math.round(baseCurrent * 0.92),
+        flow: 1,
+        dir: 1,
+        surgeInterval: (meta.surgeInterval || 4.8) * 1.12,
+        surgeStrength: Math.round((meta.surgeStrength || 36) * 0.9),
+        surge: 0
+      },
+      {
+        id: 'canal-east',
+        x: 672,
+        y: 572,
+        w: 444,
+        h: 98,
+        current: baseCurrent,
+        flow: -1,
+        dir: -1,
+        surgeInterval: (meta.surgeInterval || 4.8) * 0.95,
+        surgeStrength: meta.surgeStrength || 36,
+        surge: 0
+      }
+    ];
+
+    /* Three gilded cargo barges */
+    var barges = [
+      {
+        id: 'B1',
+        x: 412,
+        y: 542,
+        w: 154,
+        h: 48,
+        startX: 412,
+        targetX: 204,
+        haulDir: -1,
+        vx: 0,
+        progress: 0,
+        docked: false,
+        bowSide: 'left',
+        capstanIds: ['C1'],
+        canalId: 'canal-west'
+      },
+      {
+        id: 'B2',
+        x: 668,
+        y: 338,
+        w: 148,
+        h: 44,
+        startX: 668,
+        targetX: 454,
+        haulDir: -1,
+        vx: 0,
+        progress: 0,
+        docked: false,
+        bowSide: 'left',
+        capstanIds: ['C2'],
+        canalId: 'canal-center'
+      },
+      {
+        id: 'B3',
+        x: 716,
+        y: 542,
+        w: 154,
+        h: 48,
+        startX: 716,
+        targetX: 924,
+        haulDir: 1,
+        vx: 0,
+        progress: 0,
+        docked: false,
+        bowSide: 'right',
+        capstanIds: ['C3'],
+        canalId: 'canal-east'
+      }
+    ];
+
+    /* Three mooring target pier posts */
+    var moorings = [
+      { id: 'M1', bargeId: 'B1', x: 192, y: 534, w: 66, tolerance: 32, docked: false },
+      { id: 'M2', bargeId: 'B2', x: 444, y: 344, w: 64, tolerance: 32, docked: false },
+      { id: 'M3', bargeId: 'B3', x: 1088, y: 534, w: 66, tolerance: 32, docked: false }
+    ];
+
+    /* Three crimson-sealed capstans (Left Quay, Central Upper Deck, Right Quay) */
+    var capstans = [
+      {
+        id: 'C1',
+        x: 104,
+        y: 480,
+        baseY: 534,
+        radius: 32,
+        angle: 0,
+        progress: 0,
+        turning: false,
+        unwinding: false,
+        locked: false,
+        sealed: false,
+        sealLocked: false,
+        tension: 0.25,
+        bargeId: 'B1',
+        barge: barges[0],
+        haulRate: 0.25,
+        promptText: 'Crank I'
+      },
+      {
+        id: 'C2',
+        x: 364,
+        y: 290,
+        baseY: 344,
+        radius: 30,
+        angle: 0,
+        progress: 0,
+        turning: false,
+        unwinding: false,
+        locked: false,
+        sealed: false,
+        sealLocked: false,
+        tension: 0.25,
+        bargeId: 'B2',
+        barge: barges[1],
+        haulRate: 0.25,
+        promptText: 'Crank II'
+      },
+      {
+        id: 'C3',
+        x: 1176,
+        y: 480,
+        baseY: 534,
+        radius: 32,
+        angle: 0,
+        progress: 0,
+        turning: false,
+        unwinding: false,
+        locked: false,
+        sealed: false,
+        sealLocked: false,
+        tension: 0.25,
+        bargeId: 'B3',
+        barge: barges[2],
+        haulRate: 0.25,
+        promptText: 'Crank III'
+      }
+    ];
+
+    /* Solid quays + fading marginalia aqueduct bridges */
+    var solidDur = Math.max(1.7, 2.5 - (idx - 8) * 0.2);
+    var warnDur = Math.max(0.8, 1.1 - (idx - 8) * 0.08);
+    var fadedDur = 1.65;
+
+    var platforms = [
+      // Ground quays & central pier dividing lower west/east canals
+      { id: 'quay-west', x: 40, y: 534, w: 128, h: 136, type: 'solid' },
+      { id: 'pier-center', x: 604, y: 534, w: 72, h: 136, type: 'solid' },
+      { id: 'quay-east', x: 1112, y: 534, w: 128, h: 136, type: 'solid' },
+
+      // Central upper aqueduct capstan deck
+      { id: 'deck-c2', x: 306, y: 344, w: 124, h: 24, type: 'solid' },
+      { id: 'deck-east-step', x: 858, y: 344, w: 116, h: 24, type: 'solid' },
+
+      // Stepped solid flanks
+      { id: 'step-west', x: 162, y: 426, w: 112, h: 22, type: 'solid' },
+      { id: 'step-east', x: 1006, y: 426, w: 112, h: 22, type: 'solid' },
+
+      // Cycling fading marginalia ink bridges connecting the tiers
+      makeFading({
+        id: 'fade-west-bridge',
+        x: 342,
+        y: 454,
+        w: 114,
+        h: 20,
+        solidDuration: solidDur,
+        warningDuration: warnDur,
+        fadedDuration: fadedDur,
+        phase: 0
+      }),
+      makeFading({
+        id: 'fade-center-low',
+        x: 583,
+        y: 468,
+        w: 114,
+        h: 20,
+        solidDuration: solidDur,
+        warningDuration: warnDur,
+        fadedDuration: fadedDur,
+        phase: 1.4
+      }),
+      makeFading({
+        id: 'fade-east-bridge',
+        x: 824,
+        y: 454,
+        w: 114,
+        h: 20,
+        solidDuration: solidDur,
+        warningDuration: warnDur,
+        fadedDuration: fadedDur,
+        phase: 2.8
+      })
+    ];
+
+    /* Three concentric overhead astrolabe puzzle rings:
+       R1 <- B1/C1
+       R2 <- differential sum across R1, B2/C2, and R3 (all three barges!)
+       R3 <- B3/C3 */
+    var r1 = createPuzzleRing({
+      id: 'R1',
+      x: 330,
+      y: 170,
+      radius: 54,
+      angle: -Math.PI,
+      targetAngle: 0,
+      alignTolerance: 0.14,
+      autoLock: false,
+      label: 'R1 · B1',
+      platforms: [
+        { id: 'r1-p1', angle: 0, w: 66, h: 16, radiusOffset: 13 }
+      ]
+    });
+    r1.startOffset = -Math.PI;
+    r1.sources = [{ bargeId: 'B1', capstanId: 'C1', weight: 1 }];
+
+    var r3 = createPuzzleRing({
+      id: 'R3',
+      x: 950,
+      y: 170,
+      radius: 54,
+      angle: Math.PI,
+      targetAngle: 0,
+      alignTolerance: 0.14,
+      autoLock: false,
+      label: 'R3 · B3',
+      platforms: [
+        { id: 'r3-p1', angle: 0, w: 66, h: 16, radiusOffset: 13 }
+      ]
+    });
+    r3.startOffset = Math.PI;
+    r3.sources = [{ bargeId: 'B3', capstanId: 'C3', weight: 1 }];
+
+    var r2 = createPuzzleRing({
+      id: 'R2',
+      x: 640,
+      y: 158,
+      radius: 66,
+      angle: Math.PI * 1.5,
+      targetAngle: 0,
+      alignTolerance: 0.14,
+      autoLock: false,
+      differential: true,
+      label: 'R2 · Σ(R1·B2·R3)',
+      platforms: [
+        { id: 'r2-p1', angle: 0, w: 72, h: 16, radiusOffset: 14 },
+        { id: 'r2-p2', angle: Math.PI, w: 72, h: 16, radiusOffset: 14 }
+      ]
+    });
+    r2.startOffset = Math.PI * 1.5;
+    r2.sources = [
+      { ringId: 'R1', weight: 0.34 },
+      { bargeId: 'B2', capstanId: 'C2', weight: 0.32 },
+      { ringId: 'R3', weight: 0.34 }
+    ];
+
+    var rings = [r1, r2, r3];
+
+    /* Dashed animated momentum couplings linking capstans, outer rings, and differential R2 */
+    var couplings = [
+      {
+        id: 'cp-c1-r1',
+        from: { x: capstans[0].x, y: capstans[0].y },
+        to: { x: r1.x - r1.radius, y: r1.y + 8 },
+        capstanId: 'C1',
+        bargeId: 'B1',
+        toRingId: 'R1',
+        label: 'C1 → R1'
+      },
+      {
+        id: 'cp-c3-r3',
+        from: { x: capstans[2].x, y: capstans[2].y },
+        to: { x: r3.x + r3.radius, y: r3.y + 8 },
+        capstanId: 'C3',
+        bargeId: 'B3',
+        toRingId: 'R3',
+        label: 'C3 → R3'
+      },
+      {
+        id: 'cp-r1-r2',
+        from: { x: r1.x + r1.radius, y: r1.y },
+        to: { x: r2.x - r2.radius, y: r2.y },
+        fromRingId: 'R1',
+        toRingId: 'R2',
+        label: 'Σ 34%'
+      },
+      {
+        id: 'cp-c2-r2',
+        from: { x: capstans[1].x, y: capstans[1].y },
+        to: { x: r2.x - 16, y: r2.y + r2.radius },
+        capstanId: 'C2',
+        bargeId: 'B2',
+        toRingId: 'R2',
+        label: 'Σ 32%'
+      },
+      {
+        id: 'cp-r3-r2',
+        from: { x: r3.x - r3.radius, y: r3.y },
+        to: { x: r2.x + r2.radius, y: r2.y },
+        fromRingId: 'R3',
+        toRingId: 'R2',
+        label: 'Σ 34%'
+      }
+    ];
+
+    /* Patrolling ink serpents & pulsing wisps */
+    var hazards = [
+      {
+        id: 'H1',
+        type: 'serpent',
+        x: 520,
+        y: 344,
+        w: 64,
+        h: 24,
+        minX: 468,
+        maxX: 790,
+        vx: 68,
+        dir: 1,
+        phase: 0
+      },
+      {
+        id: 'H2',
+        type: 'wisp',
+        x: 240,
+        y: 332,
+        r: 17,
+        baseX: 240,
+        baseY: 332,
+        ampX: 0,
+        ampY: 56,
+        speed: 1.7,
+        phase: 0.8
+      },
+      {
+        id: 'H3',
+        type: 'wisp',
+        x: 1040,
+        y: 332,
+        r: 17,
+        baseX: 1040,
+        baseY: 332,
+        ampX: 0,
+        ampY: 56,
+        speed: 1.85,
+        phase: 2.3
+      }
+    ];
+
+    var hCount = typeof opts.hazardCount === 'number' ? opts.hazardCount : meta.hazardCount || 3;
+    if (hCount >= 4) {
+      hazards.push({
+        id: 'H4',
+        type: 'wisp',
+        x: 640,
+        y: 268,
+        r: 16,
+        baseX: 640,
+        baseY: 268,
+        ampX: 82,
+        ampY: 0,
+        speed: 1.45,
+        phase: 1.9
+      });
+    }
+
+    var level = {
+      width: 1280,
+      height: 720,
+      meta: meta,
+      layout: 'triple-aqueduct',
+      spawn: { x: 76, y: 482 },
+      platforms: platforms,
+      canals: canals,
+      barges: barges,
+      moorings: moorings,
+      capstans: capstans,
+      rings: rings,
+      couplings: couplings,
+      hazards: hazards,
+      syncCouplings: function () {
+        return syncCouplings(this);
+      },
+      getAllPlatformRects: function () {
+        var list = [];
+        for (var p = 0; p < this.platforms.length; p++) {
+          list.push(getPlatformRect(this.platforms[p]));
+        }
+        for (var rg = 0; rg < this.rings.length; rg++) {
+          var ringRects = this.rings[rg].getPlatformRects();
+          for (var rr = 0; rr < ringRects.length; rr++) {
+            list.push(ringRects[rr]);
+          }
+        }
+        return list;
+      }
+    };
+
+    syncCouplings(level);
+    return level;
+  }
+
+  /**
+   * Builds any folio level (0..9) using the matching architecture builder.
+   * Folios I–VIII -> buildStandardTwoCapstan()
+   * Folios IX–X   -> buildTripleAqueduct()
+   *
+   * @param {number} index - 0..9
+   * @param {Object} [options]
+   * @returns {Object}
+   */
+  function buildLevel(index, options) {
+    var meta = resolveMeta(index);
+    if (meta.index >= 8) {
+      return buildTripleAqueduct(meta, options);
+    }
+    return buildStandardTwoCapstan(meta, options);
+  }
+
   // Export onto shared namespace
   NS.LEVEL_META = LEVEL_META;
   NS.createPuzzleRing = createPuzzleRing;
   NS.getPlatformRect = getPlatformRect;
   NS.makeFading = makeFading;
   NS.updateFading = updateFading;
+  NS.syncCouplings = syncCouplings;
+  NS.buildStandardTwoCapstan = buildStandardTwoCapstan;
+  NS.buildTripleAqueduct = buildTripleAqueduct;
+  NS.buildLevel = buildLevel;
   NS.Levels = NS.Levels || {};
   NS.Levels.LEVEL_META = LEVEL_META;
   NS.Levels.createPuzzleRing = createPuzzleRing;
   NS.Levels.getPlatformRect = getPlatformRect;
   NS.Levels.makeFading = makeFading;
   NS.Levels.updateFading = updateFading;
+  NS.Levels.syncCouplings = syncCouplings;
+  NS.Levels.buildStandardTwoCapstan = buildStandardTwoCapstan;
+  NS.Levels.buildTripleAqueduct = buildTripleAqueduct;
+  NS.Levels.buildLevel = buildLevel;
 })(window);
