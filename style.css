@@ -37,6 +37,12 @@
   --emerald-tint: rgba(28, 102, 68, 0.10);
   --emerald-glow: rgba(45, 138, 94, 0.34);
 
+  /* Current target folio: Vermilion */
+  --vermilion-hi: #df4d36;
+  --vermilion: #c23622;
+  --vermilion-deep: #862012;
+  --vermilion-glow: rgba(194, 54, 34, 0.34);
+
   /* Failure state: Crimson */
   --crimson-hi: #c8322c;
   --crimson: #961e1b;
@@ -351,12 +357,18 @@ body {
 
 /* --------------------------------------------------------------------------
    10-Level Folio Selection Grid (5 × 2)
+   States:
+   - Unlocked (default / .is-unlocked / .unlocked)
+   - Cleared (.is-cleared / .cleared) — emerald border + seal
+   - Current target (.is-current / .current / .is-selected / [aria-current]) — vermilion highlight
+   - Locked (:disabled / .is-locked / .locked) — dimmed disabled card
    -------------------------------------------------------------------------- */
 
 .level-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.65em;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 0.68em;
 }
 
 .level-card {
@@ -367,23 +379,31 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0.22em;
-  min-height: 5.15em;
-  padding: 0.6em 0.45em;
+  gap: 0.24em;
+  min-height: 5.25em;
+  padding: 0.62em 0.5em;
   text-align: center;
   color: var(--ink);
   font-family: var(--font-body);
-  background: linear-gradient(180deg, rgba(255, 251, 240, 0.9) 0%, rgba(235, 217, 174, 0.86) 100%);
-  border: 1.5px solid rgba(124, 86, 17, 0.58);
+  background: linear-gradient(180deg, rgba(255, 251, 240, 0.92) 0%, rgba(235, 217, 174, 0.88) 100%);
+  border: 1.5px solid rgba(124, 86, 17, 0.62);
   border-radius: 4px;
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.72) inset,
+    0 1px 0 rgba(255, 255, 255, 0.78) inset,
     0 2px 5px rgba(42, 27, 14, 0.14);
-  transition: transform 120ms ease, border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+  transition: transform 120ms ease, border-color 140ms ease, box-shadow 140ms ease, background 140ms ease, opacity 140ms ease;
 }
 
-.level-card:hover:not(:disabled),
-.level-card:focus-visible:not(:disabled) {
+/* Unlocked folio (explicit class matches default enabled state) */
+.level-card.is-unlocked,
+.level-card.unlocked {
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(255, 252, 243, 0.94) 0%, rgba(237, 220, 178, 0.9) 100%);
+  border-color: rgba(140, 98, 22, 0.7);
+}
+
+.level-card:hover:not(:disabled):not(.is-locked):not(.locked),
+.level-card:focus-visible:not(:disabled):not(.is-locked):not(.locked) {
   transform: translateY(-2px);
   border-color: var(--lapis);
   background: linear-gradient(180deg, #fffaf0 0%, #f1e1b6 100%);
@@ -394,61 +414,151 @@ body {
   outline-offset: 1px;
 }
 
-.level-card:active:not(:disabled) {
+.level-card:active:not(:disabled):not(.is-locked):not(.locked) {
   transform: translateY(0);
 }
 
-.level-card.is-selected {
-  border-color: var(--lapis);
+/* Cleared folio: Emerald border & gilded seal */
+.level-card.is-cleared,
+.level-card.cleared {
+  border: 2px solid var(--emerald);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(45, 138, 94, 0.12), transparent 65%),
+    linear-gradient(180deg, rgba(244, 252, 247, 0.94) 0%, rgba(214, 232, 206, 0.9) 100%);
   box-shadow:
-    0 0 0 1.5px var(--lapis) inset,
-    0 4px 10px rgba(31, 65, 124, 0.22);
+    0 0 0 1px rgba(45, 138, 94, 0.22) inset,
+    0 3px 8px rgba(15, 61, 40, 0.16);
 }
 
-.level-card.is-cleared {
-  border-color: var(--emerald);
-  background: linear-gradient(180deg, rgba(244, 252, 247, 0.92) 0%, rgba(217, 232, 206, 0.86) 100%);
-}
-
-.level-card.is-cleared::after {
+.level-card.is-cleared::after,
+.level-card.cleared::after {
   content: "✓";
   position: absolute;
   top: 0.3em;
-  right: 0.38em;
-  width: 1.25em;
-  height: 1.25em;
+  right: 0.34em;
+  width: 1.28em;
+  height: 1.28em;
   display: grid;
   place-items: center;
-  font-size: 0.78em;
+  font-size: 0.76em;
   font-weight: 700;
   color: var(--gold-hi);
   background: var(--emerald);
   border: 1px solid var(--gold);
   border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(15, 61, 40, 0.35);
 }
 
+.level-card.is-cleared:hover:not(:disabled),
+.level-card.cleared:hover:not(:disabled) {
+  border-color: var(--emerald-hi);
+  box-shadow:
+    0 0 0 1px rgba(45, 138, 94, 0.36) inset,
+    0 6px 14px rgba(15, 61, 40, 0.24);
+}
+
+/* Current target folio: Vermilion highlight */
+.level-card.is-current,
+.level-card.current,
+.level-card.is-selected,
+.level-card[aria-current="true"],
+.level-card[aria-current="step"] {
+  border: 2px solid var(--vermilion);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(223, 77, 54, 0.18), transparent 64%),
+    linear-gradient(180deg, #fff8f1 0%, #f3d7c3 100%);
+  box-shadow:
+    0 0 0 1.5px rgba(194, 54, 34, 0.42) inset,
+    0 0 14px var(--vermilion-glow),
+    0 4px 10px rgba(134, 32, 18, 0.22);
+}
+
+/* Vermilion corner ribbon dot indicating active target */
+.level-card.is-current::before,
+.level-card.current::before,
+.level-card.is-selected::before,
+.level-card[aria-current="true"]::before,
+.level-card[aria-current="step"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(90deg, var(--vermilion-deep), var(--vermilion-hi), var(--gold-hi), var(--vermilion-hi), var(--vermilion-deep));
+}
+
+.level-card.is-current:hover:not(:disabled),
+.level-card.current:hover:not(:disabled),
+.level-card.is-selected:hover:not(:disabled),
+.level-card[aria-current="true"]:hover:not(:disabled),
+.level-card[aria-current="step"]:hover:not(:disabled),
+.level-card.is-current:focus-visible:not(:disabled),
+.level-card.current:focus-visible:not(:disabled),
+.level-card.is-selected:focus-visible:not(:disabled) {
+  border-color: var(--vermilion-hi);
+  outline: 2px solid var(--vermilion);
+  outline-offset: 2px;
+}
+
+/* Locked folio: Dimmed disabled card */
 .level-card:disabled,
-.level-card.is-locked {
+.level-card.is-locked,
+.level-card.locked {
   cursor: not-allowed;
-  opacity: 0.5;
-  background: rgba(214, 194, 150, 0.44);
-  border-style: dashed;
+  opacity: 0.46;
+  filter: grayscale(0.55);
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(205, 186, 145, 0.42) 0px,
+    rgba(205, 186, 145, 0.42) 5px,
+    rgba(178, 158, 118, 0.32) 5px,
+    rgba(178, 158, 118, 0.32) 10px
+  );
+  border: 1.5px dashed rgba(91, 66, 42, 0.55);
   box-shadow: none;
+  transform: none;
+}
+
+.level-card:disabled::after,
+.level-card.is-locked::after,
+.level-card.locked::after {
+  content: "🔒";
+  position: absolute;
+  top: 0.28em;
+  right: 0.34em;
+  font-size: 0.72em;
+  line-height: 1;
+  opacity: 0.72;
+  filter: grayscale(1);
 }
 
 .level-folio {
   font-family: var(--font-display);
-  font-size: 1.38em;
+  font-size: 1.4em;
   font-weight: 700;
   line-height: 1.05;
   color: var(--lapis);
+  transition: color 140ms ease;
 }
 
-.level-card.is-cleared .level-folio {
-  color: var(--emerald);
+.level-card.is-cleared .level-folio,
+.level-card.cleared .level-folio {
+  color: var(--emerald-deep);
 }
 
-.level-card.is-locked .level-folio {
+.level-card.is-current .level-folio,
+.level-card.current .level-folio,
+.level-card.is-selected .level-folio,
+.level-card[aria-current="true"] .level-folio,
+.level-card[aria-current="step"] .level-folio {
+  color: var(--vermilion-deep);
+}
+
+.level-card:disabled .level-folio,
+.level-card.is-locked .level-folio,
+.level-card.locked .level-folio {
   color: var(--ink-soft);
 }
 
@@ -468,6 +578,19 @@ body {
   font-size: 0.64em;
   color: var(--ink-soft);
   min-height: 1.1em;
+}
+
+.level-card.is-current .level-meta,
+.level-card.current .level-meta,
+.level-card.is-selected .level-meta {
+  color: var(--vermilion-deep);
+  font-weight: 700;
+}
+
+.level-card.is-cleared .level-meta,
+.level-card.cleared .level-meta {
+  color: var(--emerald);
+  font-weight: 700;
 }
 
 /* --------------------------------------------------------------------------
@@ -514,12 +637,20 @@ body {
   transform: translateY(0);
 }
 
-.btn--primary {
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+  filter: grayscale(0.4);
+  transform: none;
+}
+
+.btn--primary,
+.btn-primary {
   color: var(--parchment-hi);
   background: linear-gradient(180deg, var(--lapis-hi) 0%, var(--lapis) 100%);
   border-color: var(--lapis-deep);
   box-shadow:
-    0 1px 0 rgba(242, 217, 130, 0.45) inset,
+    0 1px 0 rgba(242, 217, 130, 0.48) inset,
     0 3px 8px rgba(15, 28, 56, 0.35);
 }
 
@@ -542,13 +673,39 @@ body {
     0 3px 9px rgba(92, 16, 15, 0.36);
 }
 
-.btn--secondary {
+.btn--secondary,
+.btn-secondary {
   color: var(--ink);
   background: linear-gradient(180deg, #fcf4e2 0%, #e4cf9c 100%);
-  border-color: rgba(124, 86, 17, 0.72);
+  border-color: rgba(124, 86, 17, 0.78);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.75) inset,
+    0 1px 0 rgba(255, 255, 255, 0.8) inset,
     0 2px 5px rgba(42, 27, 14, 0.16);
+}
+
+.btn--secondary:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fffaf0 0%, #edd9a8 100%);
+  border-color: var(--gold-deep);
+}
+
+.btn--ghost,
+.btn-ghost {
+  color: var(--ink-soft);
+  background: rgba(251, 244, 226, 0.24);
+  border-color: rgba(91, 66, 42, 0.42);
+  box-shadow: none;
+}
+
+.btn--ghost:hover:not(:disabled),
+.btn-ghost:hover:not(:disabled),
+.btn--ghost:focus-visible:not(:disabled),
+.btn-ghost:focus-visible:not(:disabled) {
+  color: var(--ink);
+  background: rgba(251, 244, 226, 0.72);
+  border-color: rgba(124, 86, 17, 0.7);
+  filter: none;
+  box-shadow: 0 2px 5px rgba(42, 27, 14, 0.12);
 }
 
 .btn[hidden] {
@@ -821,15 +978,57 @@ body {
 }
 
 /* --------------------------------------------------------------------------
-   Compact Controls Strip
+   Keyboard Shortcut <kbd> Badges & Compact Controls Strip
    -------------------------------------------------------------------------- */
+
+kbd,
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.65em;
+  height: 1.62em;
+  padding: 0 0.4em;
+  text-align: center;
+  vertical-align: middle;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  background: linear-gradient(180deg, #fffef8 0%, #efe1be 62%, #e0c993 100%);
+  border: 1px solid rgba(102, 72, 16, 0.72);
+  border-bottom-width: 2.5px;
+  border-bottom-color: rgba(82, 56, 12, 0.85);
+  border-radius: 3.5px;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.88) inset,
+    0 1px 2px rgba(38, 26, 16, 0.18);
+}
+
+/* Slightly recessed keycaps when placed inside dark primary buttons */
+.btn--primary kbd,
+.btn-primary kbd,
+.btn--emerald kbd,
+.btn--crimson kbd,
+.btn--vermilion kbd {
+  color: var(--parchment-hi);
+  background: rgba(255, 250, 236, 0.16);
+  border-color: rgba(255, 244, 214, 0.45);
+  border-bottom-color: rgba(16, 10, 6, 0.45);
+  box-shadow: none;
+  font-size: 0.78em;
+  height: 1.55em;
+  min-width: 1.55em;
+}
 
 .controls-strip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 0.5em 1.05em;
+  gap: 0.45em 1.05em;
   padding-top: 0.65em;
   border-top: 1px solid var(--ink-faint);
   font-size: 0.78em;
@@ -839,25 +1038,8 @@ body {
 .control-item {
   display: inline-flex;
   align-items: center;
-  gap: 0.3em;
+  gap: 0.28em;
   white-space: nowrap;
-}
-
-.keycap {
-  display: inline-block;
-  min-width: 1.55em;
-  padding: 0.12em 0.38em;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 0.92em;
-  font-weight: 700;
-  line-height: 1.25;
-  color: var(--ink);
-  background: linear-gradient(180deg, #fffdf6 0%, #e7d5a8 100%);
-  border: 1px solid rgba(102, 72, 16, 0.65);
-  border-bottom-width: 2px;
-  border-radius: 3px;
-  box-shadow: 0 1px 2px rgba(38, 26, 16, 0.14);
 }
 
 .sr-only {
