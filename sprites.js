@@ -1852,6 +1852,504 @@
     ctx.restore();
   }
 
+  /**
+   * Helper: draws a single scalloped crimson wax seal stamp at (0, 0).
+   */
+  function drawWaxSealStamp(ctx, radius, highlighted) {
+    var lobes = 10;
+    ctx.beginPath();
+    for (var i = 0; i <= lobes * 2; i++) {
+      var a = (i * Math.PI) / lobes;
+      var rr = i % 2 === 0 ? radius : radius * 0.84;
+      if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.closePath();
+
+    var grad = ctx.createRadialGradient(-radius * 0.25, -radius * 0.28, 1, 0, 0, radius);
+    if (highlighted) {
+      grad.addColorStop(0, '#ff8e6b');
+      grad.addColorStop(0.55, PALETTE.vermilionLight);
+      grad.addColorStop(1, PALETTE.vermilionDeep);
+    } else {
+      grad.addColorStop(0, PALETTE.vermilionLight);
+      grad.addColorStop(0.6, PALETTE.vermilion);
+      grad.addColorStop(1, PALETTE.vermilionDeep);
+    }
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = highlighted ? PALETTE.goldHighlight : PALETTE.inkDeep;
+    ctx.lineWidth = highlighted ? 1.5 : 1.1;
+    ctx.stroke();
+
+    // Inner pressed stamp ring + tiny gold fleur dot
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.56, 0, Math.PI * 2);
+    ctx.strokeStyle = highlighted ? PALETTE.goldHighlight : 'rgba(248, 228, 156, 0.72)';
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(1.2, radius * 0.2), 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.goldHighlight;
+    ctx.fill();
+  }
+
+  /**
+   * Draws a sagging catenary anchor chain composed of interlocking links
+   * from point (x1, y1) on the capstan drum to (x2, y2) on its barge.
+   */
+  function drawCatenaryChain(ctx, x1, y1, x2, y2, tension, locked) {
+    var dx = x2 - x1;
+    var dy = y2 - y1;
+    var dist = Math.hypot(dx, dy);
+    if (dist < 10) return;
+
+    var taut = Math.max(0, Math.min(1, Number(tension) || 0));
+    // More sag when slack, pulls nearly straight under heavy haul tension
+    var sag = Math.min(82, dist * 0.22) * (1 - taut * 0.82);
+    var cpx = (x1 + x2) * 0.5;
+    var cpy = (y1 + y2) * 0.5 + sag;
+
+    function pointAt(u) {
+      var inv = 1 - u;
+      return {
+        x: inv * inv * x1 + 2 * inv * u * cpx + u * u * x2,
+        y: inv * inv * y1 + 2 * inv * u * cpy + u * u * y2
+      };
+    }
+
+    ctx.save();
+
+    // Soft cast shadow under chain
+    ctx.beginPath();
+    ctx.moveTo(x1, y1 + 4);
+    ctx.quadraticCurveTo(cpx, cpy + 6, x2, y2 + 4);
+    ctx.strokeStyle = 'rgba(26, 17, 10, 0.16)';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Inner core line so chain reads continuously at small viewport scales
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(cpx, cpy, x2, y2);
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Interlocking oval chain links along the catenary curve
+    var linkSpacing = 11.5;
+    var steps = Math.max(4, Math.floor(dist / linkSpacing));
+    for (var i = 0; i <= steps; i++) {
+      var u = i / steps;
+      var p = pointAt(u);
+      var pNext = pointAt(Math.min(1, u + 0.02));
+      var ang = Math.atan2(pNext.y - p.y, pNext.x - p.x);
+
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(ang);
+
+      if (i % 2 === 0) {
+        // Broadside oval chain link
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 6.2, 3.2, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = PALETTE.inkDeep;
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+        ctx.strokeStyle = locked ? PALETTE.goldHighlight : '#c7b084';
+        ctx.lineWidth = 1.65;
+        ctx.stroke();
+      } else {
+        // Edge-on alternating chain link
+        ctx.beginPath();
+        ctx.moveTo(-5.2, 0);
+        ctx.lineTo(5.2, 0);
+        ctx.strokeStyle = PALETTE.inkDeep;
+        ctx.lineWidth = 3.6;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.strokeStyle = locked ? PALETTE.gold : PALETTE.brassLight;
+        ctx.lineWidth = 1.7;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Renders an illuminated-manuscript capstan winch drum with:
+   * - Catenary anchor chain linking drum to its barge
+   * - Wooden splayed pedestal legs & cross-brace
+   * - 12-tooth brass ratchet gear (via drawGearTeeth)
+   * - Aged parchment drum face
+   * - 4 cardinal crimson wax seals at 90-degree intervals
+   * - Dipping top brass pawl
+   * - Golden seal-locked aura
+   * - Contextual [E / Hold Click] crank prompt
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Object} capstan - { x, y, radius?, r?, angle?, rotation?, turning?, cranking?, locked?, sealed?, sealLocked?, nearPlayer?, showPrompt?, prompt?, promptText?, barge?, chainTo?, anchor?, tension?, baseY? }
+   * @param {number} [time=0] - Elapsed time in seconds
+   * @param {Object} [options] - Optional overrides ({ barge, chainTo, anchor, showPrompt, promptText })
+   */
+  function drawCapstan(ctx, capstan, time, options) {
+    if (!ctx || !capstan) return;
+
+    var opts = options || {};
+    var x = Number(capstan.x) || 0;
+    var y = Number(capstan.y) || 0;
+    var r = Math.max(22, Number(capstan.radius !== undefined ? capstan.radius : capstan.r) || 34);
+    var angle =
+      typeof capstan.angle === 'number'
+        ? capstan.angle
+        : typeof capstan.rotation === 'number'
+          ? capstan.rotation
+          : 0;
+    var turning = Boolean(capstan.turning || capstan.cranking || capstan.active);
+    var locked = Boolean(capstan.locked || capstan.sealLocked || capstan.sealed);
+    var showPrompt = Boolean(
+      opts.showPrompt !== undefined
+        ? opts.showPrompt
+        : capstan.showPrompt || capstan.nearPlayer || capstan.prompt
+    );
+    var tension =
+      typeof capstan.tension === 'number'
+        ? capstan.tension
+        : turning
+          ? 0.85
+          : locked
+            ? 0.72
+            : 0.25;
+    var t = Number(time) || 0;
+    var pulse = 0.5 + 0.5 * Math.sin(t * (locked ? 3.8 : 4.2));
+
+    var legBottomY =
+      typeof capstan.baseY === 'number' ? capstan.baseY : y + r + 24;
+
+    ctx.save();
+
+    /* 1. Catenary Anchor Chain linking capstan drum to its barge */
+    var target = opts.chainTo || opts.barge || opts.anchor || capstan.chainTo || capstan.barge || capstan.anchor;
+    if (target && typeof target.x === 'number' && typeof target.y === 'number') {
+      var tx = target.x;
+      var ty = target.y;
+      // If a full barge rect is supplied, anchor cleanly to its bow chain ring
+      if (target.w !== undefined || target.width !== undefined) {
+        var bw = Number(target.w !== undefined ? target.w : target.width) || 176;
+        var bh = Number(target.h !== undefined ? target.h : target.height) || 52;
+        var bargeCenterX = target.x + bw * 0.5;
+        var attachLeft = x <= bargeCenterX;
+        tx = attachLeft ? target.x - 4 : target.x + bw + 4;
+        ty = target.y + bh * 0.28 + Math.sin(t * 2.6 + target.x * 0.02) * (target.docked ? 1.1 : 2.5);
+      }
+      var dirToTarget = tx >= x ? 1 : -1;
+      var chainStartX = x + dirToTarget * (r * 0.62);
+      var chainStartY = y + r * 0.22;
+      drawCatenaryChain(ctx, chainStartX, chainStartY, tx, ty, tension, locked);
+    }
+
+    /* 2. Golden Seal-Locked Aura behind drum */
+    if (locked) {
+      var auraR = r * (1.88 + pulse * 0.16);
+      var aura = ctx.createRadialGradient(x, y, r * 0.55, x, y, auraR);
+      aura.addColorStop(0, 'rgba(248, 228, 156, 0.52)');
+      aura.addColorStop(0.5, 'rgba(212, 163, 51, 0.26)');
+      aura.addColorStop(1, 'rgba(212, 163, 51, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(x, y, auraR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating crisp gilded halo ring
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(t * 0.55);
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 15, 0, Math.PI * 2);
+      ctx.strokeStyle = PALETTE.goldHighlight;
+      ctx.globalAlpha = 0.65 + pulse * 0.25;
+      ctx.setLineDash([8, 6]);
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    /* 3. Wooden Splayed Pedestal Legs & Ground Shadow */
+    var footSpread = r * 0.92;
+    ctx.beginPath();
+    ctx.ellipse(x, legBottomY + 2, footSpread + 12, 5.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(26, 17, 10, 0.24)';
+    ctx.fill();
+
+    // Left & right splayed oak A-frame legs
+    var legs = [-1, 1];
+    for (var li = 0; li < legs.length; li++) {
+      var side = legs[li];
+      ctx.beginPath();
+      ctx.moveTo(x + side * (r * 0.28), y + r * 0.15);
+      ctx.lineTo(x + side * (r * 0.54), y + r * 0.15);
+      ctx.lineTo(x + side * (footSpread + 6), legBottomY);
+      ctx.lineTo(x + side * (footSpread - 7), legBottomY);
+      ctx.closePath();
+
+      var legGrad = ctx.createLinearGradient(x, y, x, legBottomY);
+      legGrad.addColorStop(0, PALETTE.woodLight);
+      legGrad.addColorStop(0.6, PALETTE.wood);
+      legGrad.addColorStop(1, PALETTE.woodDark);
+      ctx.fillStyle = legGrad;
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.inkDeep;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Brass foot shoe plate
+      ctx.fillStyle = PALETTE.brass;
+      ctx.fillRect(
+        side < 0 ? x - footSpread - 7 : x + footSpread - 7,
+        legBottomY - 5,
+        14,
+        5
+      );
+      ctx.strokeStyle = PALETTE.inkDeep;
+      ctx.lineWidth = 1.1;
+      ctx.strokeRect(
+        side < 0 ? x - footSpread - 7 : x + footSpread - 7,
+        legBottomY - 5,
+        14,
+        5
+      );
+    }
+
+    // Horizontal cross-brace beam binding both legs
+    var braceY = y + r * 0.72 + (legBottomY - (y + r * 0.72)) * 0.36;
+    roundedRectPath(ctx, x - footSpread * 0.86, braceY - 4.5, footSpread * 1.72, 9, 2.5);
+    ctx.fillStyle = PALETTE.woodDark;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Brass rivets on cross-brace
+    ctx.fillStyle = PALETTE.goldHighlight;
+    ctx.beginPath();
+    ctx.arc(x - footSpread * 0.62, braceY, 2.1, 0, Math.PI * 2);
+    ctx.arc(x + footSpread * 0.62, braceY, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    /* 4. 12-Tooth Brass Ratchet Gear */
+    var gearOuter = r + 8;
+    var gearInner = r - 1;
+    drawGearTeeth(ctx, x, y, gearOuter, gearInner, 12, angle, {
+      fill: locked ? PALETTE.gold : PALETTE.brass,
+      stroke: PALETTE.inkDeep,
+      highlight: PALETTE.goldHighlight,
+      lineWidth: 2,
+      toothTipRatio: 0.34,
+      toothBaseRatio: 0.62,
+      rivets: true
+    });
+
+    /* 5. Aged Parchment Drum Face */
+    var faceR = r * 0.78;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    var faceGrad = ctx.createRadialGradient(-faceR * 0.25, -faceR * 0.25, 2, 0, 0, faceR);
+    faceGrad.addColorStop(0, PALETTE.vellumHighlight);
+    faceGrad.addColorStop(0.7, PALETTE.vellum);
+    faceGrad.addColorStop(1, PALETTE.vellumDark);
+    ctx.beginPath();
+    ctx.arc(0, 0, faceR, 0, Math.PI * 2);
+    ctx.fillStyle = faceGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.brassDark;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Inner lathe / compass ruling rings on parchment face
+    ctx.strokeStyle = PALETTE.inkRule;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, faceR * 0.56, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crosshair ink rules linking opposite cardinal seals
+    ctx.strokeStyle = 'rgba(43, 28, 17, 0.32)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, -faceR + 4);
+    ctx.lineTo(0, faceR - 4);
+    ctx.moveTo(-faceR + 4, 0);
+    ctx.lineTo(faceR - 4, 0);
+    ctx.stroke();
+
+    /* 6. Four Cardinal Crimson Wax Seals at 90-Degree Intervals */
+    var sealOrbit = faceR * 0.66;
+    var sealR = Math.max(5.2, Math.min(8.2, faceR * 0.25));
+    for (var si = 0; si < 4; si++) {
+      var sa = si * (Math.PI / 2) - Math.PI / 2;
+      var sx = Math.cos(sa) * sealOrbit;
+      var sy = Math.sin(sa) * sealOrbit;
+
+      // Determine whether this seal currently aligns with the top 12 o'clock pawl
+      var worldAngle = ((sa + angle) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      var distFromTop = Math.min(
+        Math.abs(worldAngle - Math.PI * 1.5),
+        Math.PI * 2 - Math.abs(worldAngle - Math.PI * 1.5)
+      );
+      var isTopSeal = distFromTop < 0.28;
+
+      ctx.save();
+      ctx.translate(sx, sy);
+      drawWaxSealStamp(ctx, sealR, locked && isTopSeal);
+      ctx.restore();
+    }
+
+    // Wooden handle crank spokes / central iron spindle boss
+    var hubR = Math.max(7, faceR * 0.26);
+    ctx.beginPath();
+    ctx.arc(0, 0, hubR, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.brassDark;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, hubR * 0.56, 0, Math.PI * 2);
+    ctx.fillStyle = locked ? PALETTE.goldHighlight : PALETTE.brassLight;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.restore();
+
+    /* 7. Dipping Top Brass Pawl (clicks into the 12-tooth ratchet) */
+    var pawlPivotX = x + r * 0.55;
+    var pawlPivotY = y - gearOuter - 10;
+    // Ratchet tooth sawtooth phase creates a crisp dipping/clicking animation
+    var toothPhase = ((angle * 12) / (Math.PI * 2)) % 1;
+    if (toothPhase < 0) toothPhase += 1;
+    var dip = locked
+      ? 0.24
+      : turning
+        ? 0.04 + (toothPhase < 0.72 ? toothPhase * 0.24 : (1 - toothPhase) * 0.65)
+        : 0.2;
+
+    ctx.save();
+    ctx.translate(pawlPivotX, pawlPivotY);
+    // Support bracket pin
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.woodDark;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    // Articulated brass pawl finger dipping straight onto top tooth
+    ctx.rotate(dip);
+    ctx.beginPath();
+    ctx.moveTo(4, -3);
+    ctx.lineTo(-pawlPivotX + x - 3, 2);
+    ctx.lineTo(-pawlPivotX + x + 1, 9);
+    ctx.lineTo(3, 3.5);
+    ctx.closePath();
+    var pawlGrad = ctx.createLinearGradient(0, -4, 0, 10);
+    pawlGrad.addColorStop(0, PALETTE.goldHighlight);
+    pawlGrad.addColorStop(0.55, PALETTE.brass);
+    pawlGrad.addColorStop(1, PALETTE.brassDark);
+    ctx.fillStyle = pawlGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.6;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Pivot brass cap rivet
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.7, 0, Math.PI * 2);
+    ctx.fillStyle = locked ? PALETTE.goldHighlight : PALETTE.brassLight;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.restore();
+
+    /* 8. Contextual [E / Hold Click] Crank Prompt */
+    if (showPrompt) {
+      var promptText = String(opts.promptText || capstan.promptText || 'Crank');
+      var keyText = 'E / Hold Click';
+      var bobY = y - gearOuter - 38 - pulse * 3.5;
+
+      ctx.save();
+      ctx.font = 'bold 10.5px ui-monospace, Menlo, Consolas, monospace';
+      var kw = ctx.measureText(keyText).width + 12;
+      ctx.font = 'bold 11px "Palatino Linotype", Georgia, serif';
+      var lw = ctx.measureText(promptText).width;
+      var totalW = kw + lw + 18;
+      var ph = 24;
+      var px = x - totalW * 0.5;
+      var py = bobY - ph * 0.5;
+
+      // Soft drop shadow
+      ctx.fillStyle = 'rgba(26, 17, 10, 0.28)';
+      roundedRectPath(ctx, px + 2, py + 3, totalW, ph, 5);
+      ctx.fill();
+
+      // Parchment prompt ribbon
+      roundedRectPath(ctx, px, py, totalW, ph, 5);
+      ctx.fillStyle = PALETTE.vellumHighlight;
+      ctx.fill();
+      ctx.strokeStyle = locked ? PALETTE.gold : PALETTE.vermilion;
+      ctx.lineWidth = 1.7;
+      ctx.stroke();
+
+      // Pointer notch aimed at capstan
+      ctx.beginPath();
+      ctx.moveTo(x - 5, py + ph);
+      ctx.lineTo(x + 5, py + ph);
+      ctx.lineTo(x, py + ph + 5.5);
+      ctx.closePath();
+      ctx.fillStyle = PALETTE.vellumHighlight;
+      ctx.fill();
+      ctx.strokeStyle = locked ? PALETTE.gold : PALETTE.vermilion;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Inner embossed keycap badge: [E / Hold Click]
+      roundedRectPath(ctx, px + 5, py + 4, kw, ph - 8, 3);
+      ctx.fillStyle = PALETTE.vellum;
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.goldDeep;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      ctx.font = 'bold 10px ui-monospace, Menlo, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = PALETTE.inkDeep;
+      ctx.fillText(keyText, px + 5 + kw * 0.5, py + ph * 0.5 + 0.5);
+
+      // Action verb label
+      ctx.font = 'bold 11px "Palatino Linotype", Georgia, serif';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = locked ? PALETTE.goldDeep : PALETTE.vermilionDeep;
+      ctx.fillText(promptText, px + kw + 11, py + ph * 0.5 + 0.5);
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
   // Export onto shared namespace
   NS.PALETTE = PALETTE;
   NS.createParchmentCache = createParchmentCache;
@@ -1862,6 +2360,7 @@
   NS.drawBarge = drawBarge;
   NS.drawGearCoupling = drawGearCoupling;
   NS.drawPuzzleRing = drawPuzzleRing;
+  NS.drawCapstan = drawCapstan;
   NS.Sprites = NS.Sprites || {};
   NS.Sprites.PALETTE = PALETTE;
   NS.Sprites.createParchmentCache = createParchmentCache;
@@ -1872,4 +2371,5 @@
   NS.Sprites.drawBarge = drawBarge;
   NS.Sprites.drawGearCoupling = drawGearCoupling;
   NS.Sprites.drawPuzzleRing = drawPuzzleRing;
+  NS.Sprites.drawCapstan = drawCapstan;
 })(window);
