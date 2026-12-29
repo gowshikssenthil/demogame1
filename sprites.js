@@ -2350,6 +2350,661 @@
     ctx.restore();
   }
 
+  /**
+   * Renders an ink hazard entity:
+   * - Patrolling ink serpent with undulating spine, calligraphy droplets, and glowing amber eyes
+   * - Pulsing ink wisp (when hazard.type is 'wisp', 'orb', or 'blot')
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Object} hazard - { x, y, w?, h?, r?, radius?, type?, vx?, dir?, phase? }
+   * @param {number} [time=0] - Elapsed time in seconds
+   */
+  function drawInkHazard(ctx, hazard, time) {
+    if (!ctx || !hazard) return;
+
+    var t = Number(time) || 0;
+    var type = hazard.type || 'serpent';
+    var x = Number(hazard.x) || 0;
+    var y = Number(hazard.y) || 0;
+    var phase = Number(hazard.phase) || 0;
+    var dir =
+      typeof hazard.dir === 'number'
+        ? hazard.dir < 0 ? -1 : 1
+        : typeof hazard.vx === 'number' && hazard.vx < -1
+          ? -1
+          : 1;
+
+    ctx.save();
+
+    if (type === 'wisp' || type === 'orb' || type === 'blot') {
+      var r = Math.max(
+        10,
+        Number(
+          hazard.r !== undefined
+            ? hazard.r
+            : hazard.radius !== undefined
+              ? hazard.radius
+              : hazard.w !== undefined
+                ? hazard.w * 0.5
+                : 18
+        ) || 18
+      );
+      var cx = hazard.w !== undefined && hazard.r === undefined && hazard.radius === undefined
+        ? x + (Number(hazard.w) || r * 2) * 0.5
+        : x;
+      var cy = hazard.h !== undefined && hazard.r === undefined && hazard.radius === undefined
+        ? y + (Number(hazard.h) || r * 2) * 0.5
+        : y;
+      var pulse = 0.5 + 0.5 * Math.sin(t * 5.2 + phase);
+
+      // Soft outer amber/vermilion danger telegraph halo
+      var haloR = r * (1.75 + pulse * 0.25);
+      var halo = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, haloR);
+      halo.addColorStop(0, 'rgba(245, 168, 52, 0.36)');
+      halo.addColorStop(0.55, 'rgba(189, 51, 33, 0.2)');
+      halo.addColorStop(1, 'rgba(43, 28, 17, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy, haloR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Pulsing dashed warning perimeter ring
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(t * 0.9 + phase);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * (1.28 + pulse * 0.1), 0, Math.PI * 2);
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = 'rgba(224, 83, 60, ' + (0.45 + pulse * 0.3).toFixed(3) + ')';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Curling ink tendril lobes orbiting the wisp
+      var lobes = 6;
+      for (var li = 0; li < lobes; li++) {
+        var la = (li * Math.PI * 2) / lobes + t * 1.4 + phase;
+        var dist = r * (0.78 + 0.22 * Math.sin(t * 4 + li * 1.7));
+        var lx = cx + Math.cos(la) * dist;
+        var ly = cy + Math.sin(la) * dist;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(la - 0.3) * r * 0.4, cy + Math.sin(la - 0.3) * r * 0.4);
+        ctx.quadraticCurveTo(
+          cx + Math.cos(la + 0.4) * (dist + 6),
+          cy + Math.sin(la + 0.4) * (dist + 6),
+          lx,
+          ly
+        );
+        ctx.strokeStyle = PALETTE.inkDeep;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+
+      // Main pulsing iron-gall ink blot core
+      ctx.beginPath();
+      var pts = 14;
+      for (var pi = 0; pi <= pts; pi++) {
+        var a = (pi * Math.PI * 2) / pts;
+        var wobble = 1 + 0.14 * Math.sin(a * 4 + t * 6.5 + phase) + 0.08 * pulse;
+        var px = cx + Math.cos(a) * r * wobble;
+        var py = cy + Math.sin(a) * r * wobble;
+        if (pi === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      var coreGrad = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.2, 1, cx, cy, r * 1.2);
+      coreGrad.addColorStop(0, '#4e3528');
+      coreGrad.addColorStop(0.65, PALETTE.ink);
+      coreGrad.addColorStop(1, PALETTE.inkDeep);
+      ctx.fillStyle = coreGrad;
+      ctx.fill();
+      ctx.strokeStyle = '#ffbf47';
+      ctx.globalAlpha = 0.48;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Glowing amber eyes inside wisp core
+      var eyeSep = Math.max(4, r * 0.28);
+      var eyeY = cy - r * 0.08;
+      for (var ei = -1; ei <= 1; ei += 2) {
+        var ex = cx + ei * eyeSep + dir * r * 0.08;
+        ctx.beginPath();
+        ctx.arc(ex, eyeY, Math.max(2.6, r * 0.2), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 191, 64, 0.32)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(ex, eyeY, Math.max(1.8, r * 0.13), Math.max(2.4, r * 0.16), 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffcb47';
+        ctx.fill();
+        ctx.fillStyle = PALETTE.inkDeep;
+        ctx.fillRect(ex - 0.6, eyeY - r * 0.09, 1.2, r * 0.18);
+      }
+
+      ctx.restore();
+      return;
+    }
+
+    /* Default: Patrolling Ink Serpent */
+    var sw = Math.max(38, Number(hazard.w !== undefined ? hazard.w : hazard.width) || 68);
+    var sh = Math.max(18, Number(hazard.h !== undefined ? hazard.h : hazard.height) || 26);
+    var scx = x + sw * 0.5;
+    var scy = y + sh * 0.62;
+
+    ctx.translate(scx, scy);
+    ctx.scale(dir, 1);
+
+    var segCount = 8;
+    var segPoints = [];
+    for (var si = 0; si < segCount; si++) {
+      var u = si / (segCount - 1); // 0 = tail, 1 = head
+      var sx = -sw * 0.46 + u * sw * 0.86;
+      var sy = Math.sin(t * 7.5 - si * 0.85 + phase) * (sh * 0.26) * (1 - u * 0.25);
+      var sr = (sh * 0.18) + Math.sin(u * Math.PI * 0.85) * (sh * 0.28);
+      segPoints.push({ x: sx, y: sy, r: Math.max(3.2, sr) });
+    }
+
+    // Soft ink shadow pool below serpent
+    ctx.beginPath();
+    ctx.ellipse(0, sh * 0.34, sw * 0.45, 4.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(26, 17, 10, 0.22)';
+    ctx.fill();
+
+    // Curling quill-tail flourish behind segment 0
+    var tail = segPoints[0];
+    ctx.beginPath();
+    ctx.moveTo(tail.x, tail.y);
+    ctx.quadraticCurveTo(tail.x - 10, tail.y - 8, tail.x - 15, tail.y + 3);
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // Tapered overlapping iron-gall serpent segments
+    for (var bi = 0; bi < segPoints.length; bi++) {
+      var pt = segPoints[bi];
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fillStyle = bi % 2 === 0 ? PALETTE.inkDeep : PALETTE.ink;
+      ctx.fill();
+
+      // Faint amber/vermilion spine calligraphy mark for hazard clarity
+      if (bi > 0 && bi < segPoints.length - 1) {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y - pt.r * 0.42, Math.max(1.4, pt.r * 0.24), 0, Math.PI * 2);
+        ctx.fillStyle = bi % 2 === 0 ? 'rgba(255, 191, 64, 0.58)' : 'rgba(224, 83, 60, 0.5)';
+        ctx.fill();
+      }
+    }
+
+    // Dripping trailing ink bead
+    var dropIdx = 2;
+    var dropPt = segPoints[dropIdx];
+    var dropPhase = (t * 2.2 + phase) % 1;
+    ctx.beginPath();
+    ctx.arc(dropPt.x, dropPt.y + dropPt.r + dropPhase * 7, Math.max(1.2, 2.5 * (1 - dropPhase)), 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.inkDeep;
+    ctx.globalAlpha = 1 - dropPhase;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Horned Serpent Head facing +X
+    var head = segPoints[segPoints.length - 1];
+    ctx.save();
+    ctx.translate(head.x + 2, head.y);
+
+    // Flicking forked vermilion tongue
+    if (Math.sin(t * 9 + phase) > 0.25) {
+      ctx.beginPath();
+      ctx.moveTo(head.r * 0.7, 1);
+      ctx.lineTo(head.r * 0.7 + 9, 1);
+      ctx.lineTo(head.r * 0.7 + 13, -2.5);
+      ctx.moveTo(head.r * 0.7 + 9, 1);
+      ctx.lineTo(head.r * 0.7 + 13, 4.5);
+      ctx.strokeStyle = PALETTE.vermilionLight;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+
+    // Head silhouette with swept manuscript crest horns
+    ctx.beginPath();
+    ctx.moveTo(-head.r * 0.7, -head.r * 0.55);
+    ctx.lineTo(-head.r * 1.15, -head.r * 1.15); // Rear crest horn
+    ctx.lineTo(0, -head.r * 0.72);
+    ctx.quadraticCurveTo(head.r * 1.15, -head.r * 0.55, head.r * 1.1, 0.5);
+    ctx.quadraticCurveTo(head.r * 0.85, head.r * 0.8, -head.r * 0.5, head.r * 0.72);
+    ctx.closePath();
+    ctx.fillStyle = PALETTE.inkDeep;
+    ctx.fill();
+    ctx.strokeStyle = '#ffbf47';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Glowing amber serpent eye with halo & vertical slit
+    var eyeX = head.r * 0.34;
+    var eyeYPos = -head.r * 0.16;
+    var glow = ctx.createRadialGradient(eyeX, eyeYPos, 0.5, eyeX, eyeYPos, 8.5);
+    glow.addColorStop(0, 'rgba(255, 224, 102, 0.95)');
+    glow.addColorStop(0.45, 'rgba(245, 158, 25, 0.45)');
+    glow.addColorStop(1, 'rgba(245, 158, 25, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(eyeX, eyeYPos, 8.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.ellipse(eyeX, eyeYPos, 3.2, 2.6, -0.15, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffcb47';
+    ctx.fill();
+    ctx.fillStyle = PALETTE.inkDeep;
+    ctx.fillRect(eyeX - 0.55, eyeYPos - 2.2, 1.1, 4.4);
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  /**
+   * Renders the animated hooded scribe protagonist:
+   * - Walk cycle (alternating boots, torso bob, billowing cloak hem)
+   * - Cranking arm pose (leaning forward turning circular handle arc)
+   * - Feather calligraphy quill tucked into belt / hand
+   * - Invulnerability blink & protective shimmer
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Object} player - { x, y, w?, h?, vx?, vy?, facing?, dir?, grounded?, onGround?, cranking?, turning?, invuln?, invulnTimer?, invulnerable? }
+   * @param {number} [time=0] - Elapsed time in seconds
+   */
+  function drawPlayer(ctx, player, time) {
+    if (!ctx || !player) return;
+
+    var x = Number(player.x) || 0;
+    var y = Number(player.y) || 0;
+    var w = Math.max(18, Number(player.w !== undefined ? player.w : player.width) || 28);
+    var h = Math.max(28, Number(player.h !== undefined ? player.h : player.height) || 44);
+    var vx = Number(player.vx) || 0;
+    var vy = Number(player.vy) || 0;
+    var facing =
+      typeof player.facing === 'number'
+        ? player.facing < 0 ? -1 : 1
+        : typeof player.dir === 'number'
+          ? player.dir < 0 ? -1 : 1
+          : vx < -1
+            ? -1
+            : 1;
+    var grounded =
+      player.grounded !== undefined
+        ? Boolean(player.grounded)
+        : player.onGround !== undefined
+          ? Boolean(player.onGround)
+          : Math.abs(vy) < 12;
+    var cranking = Boolean(player.cranking || player.turning);
+    var invulnTime =
+      typeof player.invulnTimer === 'number'
+        ? player.invulnTimer
+        : typeof player.invuln === 'number'
+          ? player.invuln
+          : 0;
+    var invuln = Boolean(player.invulnerable || player.invuln === true || invulnTime > 0);
+    var t = Number(time) || 0;
+
+    var speed = Math.abs(vx);
+    var walking = grounded && speed > 10 && !cranking;
+    var walkCycle = walking ? t * (9 + Math.min(6, speed * 0.02)) : 0;
+    var bob = walking ? Math.abs(Math.sin(walkCycle)) * 2.6 : cranking ? Math.sin(t * 9) * 1.4 : Math.sin(t * 2.8) * 0.8;
+    var lean = cranking ? 0.16 : walking ? Math.min(0.11, speed * 0.0005) : !grounded ? 0.07 : 0;
+
+    var footX = x + w * 0.5;
+    var footY = y + h;
+
+    ctx.save();
+
+    // Invulnerability blink & soft gold shimmer
+    if (invuln) {
+      var blinkPhase = Math.floor(t * 16) % 2;
+      ctx.globalAlpha = blinkPhase === 0 ? 0.36 : 0.92;
+    }
+
+    // Grounded contact shadow ellipse
+    if (grounded) {
+      ctx.beginPath();
+      ctx.ellipse(footX, footY + 1, w * 0.48, 3.8, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(26, 17, 10, 0.25)';
+      ctx.fill();
+    }
+
+    ctx.translate(footX, footY - bob);
+    ctx.scale(facing, 1);
+
+    /* 1. Animated Boots / Walk Cycle */
+    var stride = walking ? Math.sin(walkCycle) * 7 : !grounded ? (vy < 0 ? 4.5 : -3.5) : 0;
+    var liftL = walking ? Math.max(0, -Math.cos(walkCycle)) * 3.5 : !grounded ? 3 : 0;
+    var liftR = walking ? Math.max(0, Math.cos(walkCycle)) * 3.5 : !grounded ? 1.5 : 0;
+
+    // Back boot
+    roundedRectPath(ctx, -6 - stride, -7 - liftL, 9, 6.5, 2.5);
+    ctx.fillStyle = PALETTE.woodDark;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    // Front boot
+    roundedRectPath(ctx, -2 + stride, -7 - liftR, 9.5, 6.5, 2.5);
+    ctx.fillStyle = PALETTE.wood;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(lean);
+
+    /* 2. Flowing Feather Calligraphy Quill tucked at the back belt */
+    ctx.save();
+    var quillSway = Math.sin(t * 4.2 + (walking ? walkCycle : 0)) * 0.1 + (walking ? -0.18 : 0);
+    ctx.translate(-7, -18);
+    ctx.rotate(-0.62 + quillSway);
+    // Quill vane (ivory feather)
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-5, -10, -2, -20);
+    ctx.quadraticCurveTo(4, -12, 2, -2);
+    ctx.closePath();
+    ctx.fillStyle = PALETTE.vellumHighlight;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.05;
+    ctx.stroke();
+    // Gold rachis spine + dark ink nib tip
+    ctx.beginPath();
+    ctx.moveTo(0.5, 4);
+    ctx.lineTo(-1.2, -18);
+    ctx.strokeStyle = PALETTE.gold;
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.inkDeep;
+    ctx.beginPath();
+    ctx.moveTo(0, 2);
+    ctx.lineTo(1.5, 6.5);
+    ctx.lineTo(-0.5, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    /* 3. Lapis Lazuli Hooded Cloak Body */
+    var hemSway = walking ? Math.sin(walkCycle) * 3.2 : !grounded ? -4.5 : Math.sin(t * 2.5) * 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-6, -32);
+    ctx.quadraticCurveTo(-13 + hemSway * 0.4, -19, -13 + hemSway, -6);
+    ctx.quadraticCurveTo(0, -3.5, 11 - hemSway * 0.25, -7);
+    ctx.quadraticCurveTo(11, -20, 7, -31);
+    ctx.closePath();
+
+    var cloakGrad = ctx.createLinearGradient(-12, -32, 12, -5);
+    cloakGrad.addColorStop(0, PALETTE.lapisLight);
+    cloakGrad.addColorStop(0.45, PALETTE.lapis);
+    cloakGrad.addColorStop(1, PALETTE.lapisDeep);
+    ctx.fillStyle = cloakGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Burnished gold-leaf hem trim along bottom of cloak
+    ctx.beginPath();
+    ctx.moveTo(-12 + hemSway, -8);
+    ctx.quadraticCurveTo(0, -5.5, 10 - hemSway * 0.25, -9);
+    ctx.strokeStyle = PALETTE.goldHighlight;
+    ctx.lineWidth = 2.1;
+    ctx.stroke();
+
+    // Leather belt & brass clasp
+    ctx.fillStyle = PALETTE.woodDark;
+    ctx.fillRect(-10, -18.5, 19, 3.6);
+    ctx.fillStyle = PALETTE.gold;
+    ctx.fillRect(0.5, -19, 4.5, 4.6);
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(0.5, -19, 4.5, 4.6);
+
+    /* 4. Hooded Head & Face Shadow */
+    ctx.beginPath();
+    ctx.moveTo(-11, -27);
+    ctx.quadraticCurveTo(-12, -41, 0, -43);
+    ctx.quadraticCurveTo(10, -42, 11, -31);
+    ctx.quadraticCurveTo(7, -25, 1, -25);
+    ctx.quadraticCurveTo(-6, -25, -11, -27);
+    ctx.closePath();
+    ctx.fillStyle = cloakGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Deep hood opening shadow & warm eye glint
+    ctx.beginPath();
+    ctx.ellipse(4.2, -33.2, 5.2, 6.2, 0.12, 0, Math.PI * 2);
+    ctx.fillStyle = '#18100a';
+    ctx.fill();
+
+    // Subtle warm parchment face edge + bright determined eye dot
+    ctx.beginPath();
+    ctx.ellipse(5.5, -33.2, 3.1, 4.2, 0.1, -Math.PI * 0.45, Math.PI * 0.45);
+    ctx.fillStyle = '#e7cca0';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(6.5, -34.0, 1.35, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.inkDeep;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(6.9, -34.3, 0.48, 0, Math.PI * 2);
+    ctx.fillStyle = PALETTE.vellumHighlight;
+    ctx.fill();
+
+    // Gold trim framing front edge of hood
+    ctx.beginPath();
+    ctx.moveTo(0.5, -42.5);
+    ctx.quadraticCurveTo(9, -40.5, 10.5, -31);
+    ctx.strokeStyle = PALETTE.goldHighlight;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    /* 5. Arm Pose: Cranking circular arc OR natural walking swing */
+    var shX = 3;
+    var shY = -24;
+    if (cranking) {
+      var crankAngle = t * 8.5;
+      var handX = 14 + Math.cos(crankAngle) * 5.2;
+      var handY = -21 + Math.sin(crankAngle) * 5.2;
+
+      ctx.beginPath();
+      ctx.moveTo(shX, shY);
+      ctx.quadraticCurveTo(shX + 6, shY + 2, handX, handY);
+      ctx.strokeStyle = PALETTE.lapis;
+      ctx.lineWidth = 6.2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = PALETTE.inkDeep;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Gloved hand gripping capstan crank handle + subtle gold motion spark
+      ctx.beginPath();
+      ctx.arc(handX, handY, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#e7cca0';
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.inkDeep;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(handX + 2, handY - 2, 1.8, 0, Math.PI * 2);
+      ctx.fillStyle = PALETTE.goldHighlight;
+      ctx.fill();
+    } else {
+      var armSwing = walking ? -Math.sin(walkCycle) * 5 : !grounded ? -4 : 0;
+      var hx = shX + 3.5 + armSwing;
+      var hy = shY + 9.5;
+      ctx.beginPath();
+      ctx.moveTo(shX, shY);
+      ctx.lineTo(hx, hy);
+      ctx.strokeStyle = PALETTE.lapisLight;
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = PALETTE.inkDeep;
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(hx, hy, 2.7, 0, Math.PI * 2);
+      ctx.fillStyle = '#e7cca0';
+      ctx.fill();
+      ctx.strokeStyle = PALETTE.inkDeep;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Subtle invulnerability protective ring
+    if (invuln) {
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath();
+      ctx.ellipse(0, -22, 18, 26, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = PALETTE.goldHighlight;
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Renders creeping border ink tendrils scaling smoothly with ink bleed percentage.
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} bleed - Ink bleed progress (accepts 0..1 normalized OR 0..100 percentage)
+   * @param {number} [width=1280] - Stage width
+   * @param {number} [height=720] - Stage height
+   * @param {number} [time=0] - Elapsed time in seconds
+   */
+  function drawMarginaliaEncroachment(ctx, bleed, width, height, time) {
+    if (!ctx) return;
+
+    var raw = Number(bleed) || 0;
+    // Accept either 0..1 fraction or 0..100 percentage cleanly
+    var p = raw > 1 ? raw / 100 : raw;
+    p = Math.max(0, Math.min(1, p));
+    if (p <= 0.005) return;
+
+    var w = Math.max(100, Number(width) || 1280);
+    var h = Math.max(100, Number(height) || 720);
+    var t = Number(time) || 0;
+    var dangerPulse = p > 0.55 ? 0.5 + 0.5 * Math.sin(t * (3.5 + p * 4)) : 0;
+
+    ctx.save();
+
+    /* 1. Encroaching iron-gall border shadow vignette */
+    var innerR = Math.max(w * 0.16, w * (0.58 - p * 0.34));
+    var outerR = Math.hypot(w * 0.52, h * 0.52);
+    var vig = ctx.createRadialGradient(w * 0.5, h * 0.5, innerR, w * 0.5, h * 0.5, outerR);
+    vig.addColorStop(0, 'rgba(26, 17, 10, 0)');
+    vig.addColorStop(
+      0.7,
+      'rgba(32, 18, 12, ' + (p * 0.34 + dangerPulse * 0.08).toFixed(3) + ')'
+    );
+    vig.addColorStop(
+      1,
+      'rgba(18, 10, 7, ' + (Math.min(0.86, 0.16 + p * 0.68)).toFixed(3) + ')'
+    );
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+
+    /* 2. Creeping ink tendrils anchored along all 4 edges (deterministic) */
+    var rng = createRng(902107);
+    var maxReach = Math.min(w, h) * (0.04 + p * 0.24);
+    var sideCount = Math.round(6 + p * 14);
+    ctx.lineCap = 'round';
+
+    function drawEdgeTendril(sx, sy, nx, ny, scale, idx) {
+      var len = maxReach * (0.5 + rng() * 0.85) * scale;
+      if (len < 6) return;
+      var tx = -ny;
+      var ty = nx;
+      var sway1 = (rng() - 0.5) * 42 + Math.sin(t * 1.4 + idx * 1.1) * (4 + p * 7);
+      var sway2 = (rng() - 0.5) * 48 - Math.cos(t * 1.1 + idx * 0.8) * (4 + p * 8);
+
+      var c1x = sx + nx * (len * 0.35) + tx * sway1;
+      var c1y = sy + ny * (len * 0.35) + ty * sway1;
+      var c2x = sx + nx * (len * 0.72) + tx * sway2;
+      var c2y = sy + ny * (len * 0.72) + ty * sway2;
+      var ex = sx + nx * len + tx * (sway2 * 0.35);
+      var ey = sy + ny * len + ty * (sway2 * 0.35);
+
+      var grad = ctx.createLinearGradient(sx, sy, ex, ey);
+      grad.addColorStop(0, 'rgba(20, 12, 8, ' + (0.65 + p * 0.3).toFixed(3) + ')');
+      grad.addColorStop(0.62, 'rgba(43, 28, 17, ' + (0.48 + p * 0.32).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(72, 34, 22, 0.14)');
+
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, ex, ey);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = Math.max(1.4, (3 + rng() * 5.2) * (0.45 + p * 0.75) * scale);
+      ctx.stroke();
+
+      // Secondary curling marginalia offshoot
+      var bLen = len * 0.44;
+      var bx = c1x + (nx * 0.6 + tx * (idx % 2 === 0 ? 0.8 : -0.8)) * bLen;
+      var by = c1y + (ny * 0.6 + ty * (idx % 2 === 0 ? 0.8 : -0.8)) * bLen;
+      ctx.beginPath();
+      ctx.moveTo(c1x, c1y);
+      ctx.quadraticCurveTo((c1x + bx) * 0.5 + tx * 10, (c1y + by) * 0.5 + ty * 10, bx, by);
+      ctx.strokeStyle = 'rgba(26, 17, 10, ' + (0.38 + p * 0.35).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(0.9, 1.8 * scale);
+      ctx.stroke();
+
+      // Bead tip droplet (glints subtly vermilion/amber near max bleed)
+      ctx.beginPath();
+      ctx.arc(ex, ey, Math.max(1.6, (2.2 + rng() * 2.5) * (0.5 + p * 0.65)), 0, Math.PI * 2);
+      ctx.fillStyle = p > 0.72 && idx % 3 === 0 ? PALETTE.vermilion : PALETTE.inkDeep;
+      ctx.globalAlpha = 0.72;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Top & bottom borders
+    for (var i = 0; i < sideCount; i++) {
+      var u = (i + 0.3 + rng() * 0.4) / sideCount;
+      var cornerBoost = 1 + Math.pow(Math.abs(u - 0.5) * 2, 2) * 0.75;
+      drawEdgeTendril(u * w, 0, 0, 1, cornerBoost, i);
+      drawEdgeTendril(u * w, h, 0, -1, cornerBoost, i + 40);
+    }
+
+    // Left & right borders
+    var vCount = Math.max(4, Math.round(sideCount * 0.62));
+    for (var j = 0; j < vCount; j++) {
+      var v = (j + 0.3 + rng() * 0.4) / vCount;
+      var vBoost = 1 + Math.pow(Math.abs(v - 0.5) * 2, 2) * 0.75;
+      drawEdgeTendril(0, v * h, 1, 0, vBoost, j + 80);
+      drawEdgeTendril(w, v * h, -1, 0, vBoost, j + 120);
+    }
+
+    /* 3. Heavy danger pulse hairline along outer border when bleed > 55% */
+    if (p > 0.55) {
+      ctx.strokeStyle = 'rgba(189, 51, 33, ' + (0.28 + dangerPulse * 0.42).toFixed(3) + ')';
+      ctx.lineWidth = 3 + dangerPulse * 3;
+      ctx.strokeRect(2, 2, w - 4, h - 4);
+    }
+
+    ctx.restore();
+  }
+
   // Export onto shared namespace
   NS.PALETTE = PALETTE;
   NS.createParchmentCache = createParchmentCache;
@@ -2361,6 +3016,9 @@
   NS.drawGearCoupling = drawGearCoupling;
   NS.drawPuzzleRing = drawPuzzleRing;
   NS.drawCapstan = drawCapstan;
+  NS.drawInkHazard = drawInkHazard;
+  NS.drawPlayer = drawPlayer;
+  NS.drawMarginaliaEncroachment = drawMarginaliaEncroachment;
   NS.Sprites = NS.Sprites || {};
   NS.Sprites.PALETTE = PALETTE;
   NS.Sprites.createParchmentCache = createParchmentCache;
@@ -2372,4 +3030,7 @@
   NS.Sprites.drawGearCoupling = drawGearCoupling;
   NS.Sprites.drawPuzzleRing = drawPuzzleRing;
   NS.Sprites.drawCapstan = drawCapstan;
+  NS.Sprites.drawInkHazard = drawInkHazard;
+  NS.Sprites.drawPlayer = drawPlayer;
+  NS.Sprites.drawMarginaliaEncroachment = drawMarginaliaEncroachment;
 })(window);
