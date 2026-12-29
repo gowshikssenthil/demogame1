@@ -605,12 +605,627 @@
     ctx.restore();
   }
 
+  /**
+   * Traces a rounded rectangle path cleanly across all browsers.
+   */
+  function roundedRectPath(ctx, x, y, w, h, r) {
+    var radius = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  }
+
+  /**
+   * Renders a platform ledge:
+   * - Solid gilded masonry platform (default)
+   * - Cycling fading marginalia ink ledge (solid ink, warning flicker + countdown bar,
+   *   and dashed intangible ghost state)
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Object} plat - { x, y, w, h, type?, fading?, state?, countdown?, progress?, solid?, active? }
+   * @param {number} [time=0] - Elapsed time in seconds for subtle flicker/pulse animations
+   */
+  function drawPlatform(ctx, plat, time) {
+    if (!ctx || !plat) return;
+
+    var x = Number(plat.x) || 0;
+    var y = Number(plat.y) || 0;
+    var w = Math.max(8, Number(plat.w !== undefined ? plat.w : plat.width) || 120);
+    var h = Math.max(8, Number(plat.h !== undefined ? plat.h : plat.height) || 24);
+    var t = Number(time) || 0;
+
+    var isMarginalia =
+      Boolean(plat.fading) ||
+      plat.type === 'ink' ||
+      plat.type === 'marginalia' ||
+      plat.type === 'fading';
+
+    ctx.save();
+
+    if (isMarginalia) {
+      // Determine ledge phase: 'solid' | 'warning' | 'ghost'
+      var state = plat.state;
+      if (!state) {
+        if (plat.solid === false || plat.active === false) {
+          state = 'ghost';
+        } else if (plat.warning) {
+          state = 'warning';
+        } else {
+          state = 'solid';
+        }
+      }
+
+      if (state === 'ghost') {
+        // Dashed intangible ghost outline
+        ctx.save();
+        var respawn =
+          typeof plat.respawnProgress === 'number'
+            ? Math.max(0, Math.min(1, plat.respawnProgress))
+            : null;
+        var ghostPulse = 0.36 + 0.1 * Math.sin(t * 4.2 + x * 0.03);
+        ctx.globalAlpha = ghostPulse;
+
+        roundedRectPath(ctx, x, y, w, h, 4);
+        ctx.fillStyle = 'rgba(43, 28, 17, 0.06)';
+        ctx.fill();
+
+        ctx.setLineDash([7, 5]);
+        ctx.lineDashOffset = -t * 14;
+        ctx.strokeStyle = PALETTE.inkSoft;
+        ctx.lineWidth = 1.75;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Faint quill wisps at corners so ghost ledges stay readable
+        ctx.beginPath();
+        ctx.moveTo(x - 4, y + h * 0.5);
+        ctx.quadraticCurveTo(x - 10, y + h * 0.15, x - 3, y - 3);
+        ctx.moveTo(x + w + 4, y + h * 0.5);
+        ctx.quadraticCurveTo(x + w + 10, y + h * 0.15, x + w + 3, y - 3);
+        ctx.strokeStyle = 'rgba(90, 65, 41, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Subtle refill bar if timer progress is supplied
+        if (respawn !== null && respawn > 0) {
+          ctx.globalAlpha = 0.55;
+          var barPad = 5;
+          var barW = Math.max(0, (w - barPad * 2) * respawn);
+          ctx.fillStyle = PALETTE.inkMuted;
+          ctx.fillRect(x + barPad, y + h - 5, barW, 2.5);
+        }
+        ctx.restore();
+        ctx.restore();
+        return;
+      }
+
+      var isWarning = state === 'warning';
+      var flicker = isWarning ? 0.68 + 0.32 * Math.sin(t * 28 + x * 0.05) : 1;
+      var countdown =
+        typeof plat.countdown === 'number'
+          ? Math.max(0, Math.min(1, plat.countdown))
+          : typeof plat.progress === 'number'
+            ? Math.max(0, Math.min(1, plat.progress))
+            : isWarning
+              ? 0.5
+              : 1;
+
+      ctx.globalAlpha = flicker;
+
+      // Soft ink smear shadow
+      ctx.fillStyle = 'rgba(26, 17, 10, 0.16)';
+      roundedRectPath(ctx, x + 2, y + 4, w, h, 4);
+      ctx.fill();
+
+      // Solid iron-gall ink ledge body
+      var inkGrad = ctx.createLinearGradient(x, y, x, y + h);
+      if (isWarning) {
+        inkGrad.addColorStop(0, '#4e261f');
+        inkGrad.addColorStop(0.55, PALETTE.ink);
+        inkGrad.addColorStop(1, PALETTE.vermilionDeep);
+      } else {
+        inkGrad.addColorStop(0, '#443020');
+        inkGrad.addColorStop(0.45, PALETTE.ink);
+        inkGrad.addColorStop(1, PALETTE.inkDeep);
+      }
+      roundedRectPath(ctx, x, y, w, h, 4);
+      ctx.fillStyle = inkGrad;
+      ctx.fill();
+
+      // Crisp border (shifts vermilion during warning flicker)
+      ctx.strokeStyle = isWarning ? PALETTE.vermilionLight : PALETTE.goldAntique;
+      ctx.lineWidth = isWarning ? 2 : 1.4;
+      ctx.stroke();
+
+      // Dotted gilded top calligraphy line
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x + 6, y + 3.5);
+      ctx.lineTo(x + w - 6, y + 3.5);
+      ctx.strokeStyle = isWarning ? PALETTE.vermilionLight : PALETTE.goldHighlight;
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      ctx.restore();
+
+      // Tiny marginalia vine tendrils curling off both sides
+      ctx.beginPath();
+      ctx.moveTo(x, y + 6);
+      ctx.quadraticCurveTo(x - 10, y + 1, x - 14, y + 10);
+      ctx.moveTo(x + w, y + 6);
+      ctx.quadraticCurveTo(x + w + 10, y + 1, x + w + 14, y + 10);
+      ctx.strokeStyle = isWarning ? PALETTE.vermilion : PALETTE.ink;
+      ctx.lineWidth = 1.2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Countdown bar inset during warning flicker
+      if (isWarning) {
+        ctx.globalAlpha = 1;
+        var pad = 6;
+        var trackW = Math.max(4, w - pad * 2);
+        var trackH = Math.max(4, Math.min(6, h * 0.28));
+        var trackY = y + Math.max(7, (h - trackH) * 0.54);
+
+        ctx.fillStyle = 'rgba(26, 17, 10, 0.78)';
+        ctx.fillRect(x + pad, trackY, trackW, trackH);
+
+        var fillGrad = ctx.createLinearGradient(x + pad, trackY, x + pad + trackW, trackY);
+        fillGrad.addColorStop(0, PALETTE.vermilionLight);
+        fillGrad.addColorStop(1, PALETTE.goldHighlight);
+        ctx.fillStyle = fillGrad;
+        ctx.fillRect(x + pad, trackY, trackW * countdown, trackH);
+
+        ctx.strokeStyle = 'rgba(248, 228, 156, 0.55)';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(x + pad, trackY, trackW, trackH);
+      }
+
+      ctx.restore();
+      return;
+    }
+
+    /* Solid Gilded Masonry Platform */
+    // Warm drop shadow on vellum
+    ctx.fillStyle = 'rgba(43, 28, 17, 0.18)';
+    roundedRectPath(ctx, x + 3, y + 5, w, h, 3);
+    ctx.fill();
+
+    // Masonry stone-vellum body
+    var stoneGrad = ctx.createLinearGradient(x, y, x, y + h);
+    stoneGrad.addColorStop(0, '#e8d7ae');
+    stoneGrad.addColorStop(0.28, '#d4bc88');
+    stoneGrad.addColorStop(1, '#ae8f59');
+    roundedRectPath(ctx, x, y, w, h, 3);
+    ctx.fillStyle = stoneGrad;
+    ctx.fill();
+
+    // Clip interior masonry joints and hatching
+    ctx.save();
+    roundedRectPath(ctx, x, y, w, h, 3);
+    ctx.clip();
+
+    // Subtle ashlar stone brick lines
+    var rowH = Math.max(12, Math.min(20, Math.round(h / Math.max(1, Math.round(h / 16)))));
+    ctx.strokeStyle = 'rgba(66, 42, 20, 0.34)';
+    ctx.lineWidth = 1;
+    for (var ry = y + rowH; ry < y + h - 2; ry += rowH) {
+      ctx.beginPath();
+      ctx.moveTo(x, ry + 0.5);
+      ctx.lineTo(x + w, ry + 0.5);
+      ctx.stroke();
+    }
+
+    var blockW = 42;
+    var rowIdx = 0;
+    for (var by = y; by < y + h; by += rowH) {
+      var offset = (rowIdx % 2) * (blockW * 0.5);
+      for (var bx = x + offset + 18; bx < x + w - 8; bx += blockW) {
+        ctx.beginPath();
+        ctx.moveTo(bx + 0.5, by);
+        ctx.lineTo(bx + 0.5, Math.min(y + h, by + rowH));
+        ctx.stroke();
+      }
+      rowIdx++;
+    }
+
+    // Fine nib cross-hatching along lower underside shadow
+    ctx.strokeStyle = 'rgba(43, 28, 17, 0.14)';
+    ctx.lineWidth = 0.85;
+    var hatchTop = Math.max(y + 8, y + h - 10);
+    for (var hx = x - 8; hx < x + w + 8; hx += 7) {
+      ctx.beginPath();
+      ctx.moveTo(hx, y + h);
+      ctx.lineTo(hx + 7, hatchTop);
+      ctx.stroke();
+    }
+
+    // Burnished gold-leaf cornice strip across the top walking surface
+    var capH = Math.min(8, Math.max(5, h * 0.28));
+    var capGrad = ctx.createLinearGradient(x, y, x, y + capH);
+    capGrad.addColorStop(0, PALETTE.goldHighlight);
+    capGrad.addColorStop(0.5, PALETTE.gold);
+    capGrad.addColorStop(1, PALETTE.goldAntique);
+    ctx.fillStyle = capGrad;
+    ctx.fillRect(x, y, w, capH);
+
+    // Rubricated vermilion hairline under the gold cap on taller ledges
+    if (h >= 22) {
+      ctx.fillStyle = 'rgba(189, 51, 33, 0.62)';
+      ctx.fillRect(x, y + capH, w, 2);
+    }
+
+    ctx.restore();
+
+    // Outer iron-gall ink border
+    roundedRectPath(ctx, x, y, w, h, 3);
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Corner gilded rivets
+    if (w >= 48 && h >= 18) {
+      var insetX = 8;
+      var rivetY = y + Math.min(h - 6, 13);
+      var spots = [x + insetX, x + w - insetX];
+      for (var ri = 0; ri < spots.length; ri++) {
+        ctx.beginPath();
+        ctx.arc(spots[ri], rivetY, 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = PALETTE.goldHighlight;
+        ctx.fill();
+        ctx.strokeStyle = PALETTE.inkDeep;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Renders an animated lapis lazuli river canal with undulating wave crests,
+   * gilded foam glints, and marching directional current chevrons.
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Object} canal - { x, y, w, h, current?, flow?, dir?, surge? }
+   * @param {number} [time=0] - Elapsed time in seconds
+   */
+  function drawCanal(ctx, canal, time) {
+    if (!ctx || !canal) return;
+
+    var x = Number(canal.x) || 0;
+    var y = Number(canal.y) || 0;
+    var w = Math.max(40, Number(canal.w !== undefined ? canal.w : canal.width) || 520);
+    var h = Math.max(28, Number(canal.h !== undefined ? canal.h : canal.height) || 96);
+    var t = Number(time) || 0;
+
+    var rawCurrent =
+      typeof canal.current === 'number'
+        ? canal.current
+        : typeof canal.flow === 'number'
+          ? canal.flow
+          : typeof canal.dir === 'number'
+            ? canal.dir
+            : 1;
+    var dir = rawCurrent < 0 ? -1 : 1;
+    var surge =
+      typeof canal.surge === 'number' ? Math.max(0, Math.min(1.5, canal.surge)) : 0;
+    var flowSpeed = (Math.abs(rawCurrent) > 1.5 ? Math.min(3.5, Math.abs(rawCurrent) / 38) : Math.max(0.4, Math.abs(rawCurrent))) * (1 + surge * 0.65);
+
+    ctx.save();
+
+    // Recessed stone canal basin walls
+    ctx.fillStyle = 'rgba(26, 17, 10, 0.24)';
+    ctx.fillRect(x - 6, y - 4, w + 12, h + 10);
+
+    // Clip animated lapis water inside canal bounds
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+
+    // Deep lapis lazuli body gradient
+    var waterGrad = ctx.createLinearGradient(x, y, x, y + h);
+    waterGrad.addColorStop(0, PALETTE.lapisLight);
+    waterGrad.addColorStop(0.28, PALETTE.lapis);
+    waterGrad.addColorStop(0.82, PALETTE.lapisDeep);
+    waterGrad.addColorStop(1, '#0b1933');
+    ctx.fillStyle = waterGrad;
+    ctx.fillRect(x, y, w, h);
+
+    // Animated submerged ribbon currents
+    var ribbonCount = Math.max(2, Math.floor(h / 26));
+    for (var rb = 0; rb < ribbonCount; rb++) {
+      var ry = y + 20 + rb * ((h - 32) / Math.max(1, ribbonCount - 1));
+      var phase = t * 2.2 * flowSpeed * dir + rb * 1.9;
+      ctx.beginPath();
+      for (var wx = 0; wx <= w; wx += 18) {
+        var wy = ry + Math.sin(wx * 0.032 - phase) * 3.2;
+        if (wx === 0) ctx.moveTo(x + wx, wy);
+        else ctx.lineTo(x + wx, wy);
+      }
+      ctx.strokeStyle =
+        rb % 2 === 0
+          ? 'rgba(217, 230, 246, 0.2)'
+          : 'rgba(248, 228, 156, 0.14)';
+      ctx.lineWidth = rb % 2 === 0 ? 2 : 1.25;
+      ctx.stroke();
+    }
+
+    // Directional current chevrons marching across the canal
+    var spacing = 92;
+    var travel = (t * 48 * flowSpeed) % spacing;
+    var chevY = y + h * 0.56;
+    var chevSize = Math.max(8, Math.min(13, h * 0.15));
+    var chevCount = Math.ceil(w / spacing) + 2;
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (var ci = -1; ci < chevCount; ci++) {
+      var cx =
+        dir > 0
+          ? x + ci * spacing + travel
+          : x + w - ci * spacing - travel;
+      var bob = Math.sin(t * 3.4 + ci * 0.9) * 2.2;
+
+      // Double layered chevron (subtle ink shadow + luminous ivory/gold stroke)
+      ctx.save();
+      ctx.translate(cx, chevY + bob);
+      ctx.scale(dir, 1);
+
+      for (var pair = 0; pair < 2; pair++) {
+        var ox = pair * (chevSize * 0.72) - chevSize * 0.35;
+        ctx.beginPath();
+        ctx.moveTo(ox - chevSize * 0.48, -chevSize * 0.62);
+        ctx.lineTo(ox + chevSize * 0.45, 0);
+        ctx.lineTo(ox - chevSize * 0.48, chevSize * 0.62);
+
+        ctx.strokeStyle = 'rgba(11, 25, 51, 0.45)';
+        ctx.lineWidth = 4.6;
+        ctx.stroke();
+
+        ctx.strokeStyle =
+          pair === 1 || surge > 0.2
+            ? PALETTE.goldHighlight
+            : PALETTE.lapisFoam;
+        ctx.lineWidth = 2.4;
+        ctx.globalAlpha = pair === 1 ? 0.92 : 0.68;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.restore();
+    }
+
+    // Two undulating top wave-crest ribbons with ivory foam and gold flecks
+    for (var wl = 0; wl < 2; wl++) {
+      var waveBaseY = y + (wl === 0 ? 7 : 14);
+      var waveAmp = wl === 0 ? 3.8 : 2.6;
+      var waveFreq = wl === 0 ? 0.055 : 0.042;
+      var wavePhase = t * (wl === 0 ? 3.0 : 2.1) * flowSpeed * dir + wl * 1.4;
+
+      ctx.beginPath();
+      ctx.moveTo(x - 4, y);
+      for (var sx = -4; sx <= w + 4; sx += 12) {
+        var sy = waveBaseY + Math.sin(sx * waveFreq - wavePhase) * waveAmp;
+        ctx.lineTo(x + sx, sy);
+      }
+      ctx.lineTo(x + w + 4, y);
+      ctx.closePath();
+      ctx.fillStyle =
+        wl === 0 ? 'rgba(217, 230, 246, 0.32)' : 'rgba(61, 111, 184, 0.45)';
+      ctx.fill();
+
+      ctx.beginPath();
+      for (var fx = 0; fx <= w; fx += 10) {
+        var fy = waveBaseY + Math.sin(fx * waveFreq - wavePhase) * waveAmp;
+        if (fx === 0) ctx.moveTo(x + fx, fy);
+        else ctx.lineTo(x + fx, fy);
+      }
+      ctx.strokeStyle = wl === 0 ? PALETTE.lapisFoam : PALETTE.goldHighlight;
+      ctx.globalAlpha = wl === 0 ? 0.85 : 0.45;
+      ctx.lineWidth = wl === 0 ? 2 : 1.1;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Subtle specular gold-leaf wave flecks
+    for (var gf = 0; gf < 10; gf++) {
+      var gx = x + (((gf * 137 + t * 28 * flowSpeed * dir) % w) + w) % w;
+      var gy = y + 14 + ((gf * 29) % Math.max(12, Math.floor(h - 28)));
+      var glint = 0.25 + 0.5 * Math.pow(0.5 + 0.5 * Math.sin(t * 4.5 + gf * 1.7), 2);
+      ctx.fillStyle = 'rgba(248, 228, 156, ' + glint.toFixed(3) + ')';
+      ctx.fillRect(gx, gy, 5, 1.8);
+    }
+
+    ctx.restore();
+
+    // Framed gilded & inked canal quay borders
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(x, y, w, h);
+
+    // Side quay coping caps (left & right)
+    var capW = 6;
+    ctx.fillStyle = PALETTE.gold;
+    ctx.fillRect(x - capW, y - 3, capW, h + 6);
+    ctx.fillRect(x + w, y - 3, capW, h + 6);
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(x - capW, y - 3, capW, h + 6);
+    ctx.strokeRect(x + w, y - 3, capW, h + 6);
+
+    ctx.restore();
+  }
+
+  /**
+   * Renders a pulsing mooring pier post (target berth for the gilded Heavy Barge).
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Object} target - { x, y, w?, tolerance?, docked?, active?, label? }
+   * @param {number} [time=0] - Elapsed time in seconds
+   */
+  function drawMooringTarget(ctx, target, time) {
+    if (!ctx || !target) return;
+
+    var x = Number(target.x) || 0;
+    var y = Number(target.y) || 0;
+    var docked = Boolean(target.docked || target.complete || target.reached);
+    var span = Math.max(
+      28,
+      Number(target.w !== undefined ? target.w : target.tolerance) || 68
+    );
+    var t = Number(time) || 0;
+
+    var pulse = 0.5 + 0.5 * Math.sin(t * (docked ? 2.4 : 4.2));
+    var ringMain = docked ? PALETTE.emeraldLight : PALETTE.vermilionLight;
+    var ringAccent = docked ? PALETTE.goldHighlight : PALETTE.gold;
+    var postH = 44;
+    var postW = 14;
+    var topY = y - postH;
+
+    ctx.save();
+
+    /* 1. Soft horizontal mooring zone ribbon on pier deck / waterline */
+    var zoneGrad = ctx.createLinearGradient(x - span * 0.5, y - 6, x + span * 0.5, y - 6);
+    zoneGrad.addColorStop(0, 'rgba(248, 228, 156, 0)');
+    zoneGrad.addColorStop(
+      0.5,
+      docked ? 'rgba(54, 153, 105, 0.34)' : 'rgba(224, 83, 60, 0.22)'
+    );
+    zoneGrad.addColorStop(1, 'rgba(248, 228, 156, 0)');
+    ctx.fillStyle = zoneGrad;
+    ctx.fillRect(x - span * 0.5, y - 10, span, 12);
+
+    // Bracket ticks showing docking span
+    ctx.strokeStyle = docked ? PALETTE.emerald : PALETTE.vermilion;
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.55 + pulse * 0.35;
+    ctx.beginPath();
+    ctx.moveTo(x - span * 0.5, y - 6);
+    ctx.lineTo(x - span * 0.5, y + 2);
+    ctx.lineTo(x - span * 0.5 + 8, y + 2);
+    ctx.moveTo(x + span * 0.5, y - 6);
+    ctx.lineTo(x + span * 0.5, y + 2);
+    ctx.lineTo(x + span * 0.5 - 8, y + 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    /* 2. Pulsing concentric beacon halos behind the bollard cap */
+    for (var hIdx = 0; hIdx < 2; hIdx++) {
+      var phase = ((t * (docked ? 0.55 : 0.9) + hIdx * 0.5) % 1);
+      var r = 10 + phase * (docked ? 26 : 30);
+      ctx.beginPath();
+      ctx.arc(x, topY + 6, r, 0, Math.PI * 2);
+      ctx.strokeStyle = hIdx === 0 ? ringMain : ringAccent;
+      ctx.globalAlpha = (1 - phase) * (docked ? 0.72 : 0.8);
+      ctx.lineWidth = 2.4 * (1 - phase * 0.5);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    /* 3. Ground shadow beneath mooring post */
+    ctx.beginPath();
+    ctx.ellipse(x + 2, y + 1, 14, 4.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(26, 17, 10, 0.28)';
+    ctx.fill();
+
+    /* 4. Timber & brass mooring bollard post */
+    // Horizontal cross-cleat bar
+    roundedRectPath(ctx, x - 14, topY + 13, 28, 6, 2.5);
+    ctx.fillStyle = PALETTE.brass;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Main oak post shaft
+    var shaftGrad = ctx.createLinearGradient(x - postW * 0.5, topY, x + postW * 0.5, topY);
+    shaftGrad.addColorStop(0, PALETTE.woodLight);
+    shaftGrad.addColorStop(0.5, PALETTE.wood);
+    shaftGrad.addColorStop(1, PALETTE.woodDark);
+    roundedRectPath(ctx, x - postW * 0.5, topY + 4, postW, postH - 2, 3);
+    ctx.fillStyle = shaftGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Coiled mooring rope wraps near base
+    for (var rw = 0; rw < 3; rw++) {
+      var wy = y - 8 - rw * 4.5;
+      ctx.beginPath();
+      ctx.moveTo(x - postW * 0.5 - 1.5, wy);
+      ctx.quadraticCurveTo(x, wy + 2.5, x + postW * 0.5 + 1.5, wy - 0.5);
+      ctx.strokeStyle = docked ? PALETTE.goldHighlight : '#e6d2a4';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(43, 28, 17, 0.5)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+
+    // Gilded brass collar & cap finial
+    ctx.fillStyle = PALETTE.gold;
+    ctx.fillRect(x - postW * 0.5 - 2, topY + 5, postW + 4, 5);
+    ctx.strokeStyle = PALETTE.ink;
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(x - postW * 0.5 - 2, topY + 5, postW + 4, 5);
+
+    var orbGrad = ctx.createRadialGradient(x - 2, topY + 1, 1, x, topY + 3, 9);
+    if (docked) {
+      orbGrad.addColorStop(0, PALETTE.goldHighlight);
+      orbGrad.addColorStop(0.55, PALETTE.emeraldLight);
+      orbGrad.addColorStop(1, PALETTE.emeraldDeep);
+    } else {
+      orbGrad.addColorStop(0, PALETTE.goldHighlight);
+      orbGrad.addColorStop(0.55, PALETTE.vermilionLight);
+      orbGrad.addColorStop(1, PALETTE.vermilionDeep);
+    }
+    ctx.beginPath();
+    ctx.arc(x, topY + 3, 7.5 + pulse * 0.9, 0, Math.PI * 2);
+    ctx.fillStyle = orbGrad;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    /* 5. Bobbing gilded indicator chevron above the mooring post */
+    var bobY = topY - 14 - pulse * 5;
+    ctx.beginPath();
+    ctx.moveTo(x - 7, bobY - 7);
+    ctx.lineTo(x + 7, bobY - 7);
+    ctx.lineTo(x, bobY + 2);
+    ctx.closePath();
+    ctx.fillStyle = docked ? PALETTE.emeraldLight : PALETTE.goldHighlight;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.inkDeep;
+    ctx.lineWidth = 1.35;
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   // Export onto shared namespace
   NS.PALETTE = PALETTE;
   NS.createParchmentCache = createParchmentCache;
   NS.drawGearTeeth = drawGearTeeth;
+  NS.drawPlatform = drawPlatform;
+  NS.drawCanal = drawCanal;
+  NS.drawMooringTarget = drawMooringTarget;
   NS.Sprites = NS.Sprites || {};
   NS.Sprites.PALETTE = PALETTE;
   NS.Sprites.createParchmentCache = createParchmentCache;
   NS.Sprites.drawGearTeeth = drawGearTeeth;
+  NS.Sprites.drawPlatform = drawPlatform;
+  NS.Sprites.drawCanal = drawCanal;
+  NS.Sprites.drawMooringTarget = drawMooringTarget;
 })(window);
