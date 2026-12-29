@@ -14,6 +14,9 @@
   var STAGE_W = 1280;
   var STAGE_H = 720;
   var STORAGE_KEY = 'chronicle_capstan_save_v1';
+  var FIXED_DT = 1 / 60;
+  var MAX_FRAME_DT = 0.05;
+  var MAX_STEPS_PER_FRAME = 5;
 
   var GRAVITY = 1520;
   var MAX_FALL_SPEED = 780;
@@ -160,6 +163,8 @@
       this._lastRingAlignedCount = 0;
       this._rafId = null;
       this._lastFrameMs = 0;
+      this._accumulator = 0;
+      this.fixedDt = FIXED_DT;
       this._running = false;
       this._stepTimer = 0;
 
@@ -177,14 +182,14 @@
       this._onPointerDown = this._handlePointerDown.bind(this);
       this._onPointerUp = this._handlePointerUp.bind(this);
       this._onWindowBlur = this._handleWindowBlur.bind(this);
-      this._onTick = this._tick.bind(this);
+      this._onLoop = this.loop.bind(this);
 
       // Load initial folio preview behind the modal overlay
-      this._buildCurrentLevel(this.selectedLevelIndex);
+      this.loadLevel(this.selectedLevelIndex);
       this.bindEvents();
       this.syncMuteUI();
-      this.renderLevelGrid();
-      this.showHomeModal(false);
+      this.renderHomeGrid();
+      this.showOverlay('home', { canResume: false });
       this.startLoop();
     }
 
@@ -324,7 +329,13 @@
       };
     }
 
-    _buildCurrentLevel(index) {
+    /**
+     * Initializes a folio's full runtime state (level geometry, player spawn,
+     * clocks, surge cycle, ink bleed, and crank state).
+     * @param {number} index - Folio index (0..9)
+     * @returns {Object} The newly built level object
+     */
+    loadLevel(index) {
       var clamped = Math.max(0, Math.min(this.totalLevels - 1, Math.floor(Number(index) || 0)));
       this.currentLevelIndex = clamped;
       this.selectedLevelIndex = clamped;
@@ -357,10 +368,17 @@
       this.wasSurging = false;
       this.hitsTaken = 0;
       this.failReason = '';
+      this._accumulator = 0;
+      this._stepTimer = 0;
       this._lastRingAlignedCount = 0;
       this.pointerCrank.active = false;
       this.pointerCrank.capstanId = null;
       this.pointerCrank.reverse = false;
+      return this.level;
+    }
+
+    _buildCurrentLevel(index) {
+      return this.loadLevel(index);
     }
 
     startLevel(index) {
@@ -371,10 +389,10 @@
         return false;
       }
 
-      this._buildCurrentLevel(target);
+      this.loadLevel(target);
       this.mode = 'playing';
       this.hideModal();
-      this.renderLevelGrid();
+      this.renderHomeGrid();
       if (this.canvas && typeof this.canvas.focus === 'function') {
         this.canvas.focus();
       }
@@ -383,7 +401,7 @@
     }
 
     restartLevel() {
-      this._buildCurrentLevel(this.currentLevelIndex);
+      this.loadLevel(this.currentLevelIndex);
       this.mode = 'playing';
       this.hideModal();
       if (this.canvas && typeof this.canvas.focus === 'function') {
@@ -701,11 +719,35 @@
       }
     }
 
-    renderLevelGrid() {
+    /**
+     * Populates the 10 Folio selection cards with locked / unlocked / cleared /
+     * current-target states and saved best times. Rebuilds card nodes if missing.
+     */
+    renderHomeGrid() {
       if (!this.elLevelGrid) return;
 
-      var clearedCount = 0;
+      // Ensure 10 card buttons exist even if the HTML container starts empty
       var cards = this.elLevelGrid.querySelectorAll('[data-level]');
+      if (cards.length < this.totalLevels) {
+        this.elLevelGrid.innerHTML = '';
+        for (var ci = 0; ci < this.totalLevels; ci++) {
+          var m = this.levelMeta[ci] || { folio: String(ci + 1), title: 'Folio ' + (ci + 1) };
+          var btn = document.createElement('button');
+          btn.className = 'level-card';
+          btn.type = 'button';
+          btn.setAttribute('role', 'listitem');
+          btn.setAttribute('data-level', String(ci));
+          btn.setAttribute('data-folio', m.folio);
+          btn.innerHTML =
+            '<span class="level-folio">' + m.folio + '</span>' +
+            '<span class="level-title">' + m.title + '</span>' +
+            '<span class="level-meta">—</span>';
+          this.elLevelGrid.appendChild(btn);
+        }
+        cards = this.elLevelGrid.querySelectorAll('[data-level]');
+      }
+
+      var clearedCount = 0;
       for (var i = 0; i < cards.length; i++) {
         var card = cards[i];
         var idx = parseInt(card.getAttribute('data-level'), 10);
@@ -751,11 +793,11 @@
           if (!unlocked) {
             elMeta.textContent = 'Locked';
           } else if (cleared) {
-            elMeta.textContent = formatBest(this.progress.bestTimes[String(idx)]);
+            elMeta.textContent = 'Best ' + formatBest(this.progress.bestTimes[String(idx)]);
           } else if (isCurrent) {
             elMeta.textContent = 'Target';
           } else {
-            elMeta.textContent = 'Open';
+            elMeta.textContent = 'Unlocked';
           }
         }
       }
@@ -770,31 +812,46 @@
       }
     }
 
-    showHomeModal(canResume) {
-      this.mode = 'menu';
-      this.pointerCrank.active = false;
-      this.pointerCrank.capstanId = null;
-      this._clearModalStateClasses();
-
-      if (this.elOverlay) this.elOverlay.hidden = false;
-      if (this.elViewLevels) this.elViewLevels.hidden = false;
-      if (this.elViewResult) this.elViewResult.hidden = true;
-      if (this.btnCloseModal) this.btnCloseModal.hidden = !canResume;
-
-      if (this.elModalTitle) this.elModalTitle.textContent = 'Chronicle Capstan';
-      if (this.elModalSubtitle) {
-        this.elModalSubtitle.textContent = 'An illuminated platformer of brass gears & gilded ink';
-      }
-
-      this.renderLevelGrid();
+    renderLevelGrid() {
+      return this.renderHomeGrid();
     }
 
-    showResultModal(outcome) {
-      var won = outcome === 'win';
-      this.mode = won ? 'win' : 'lose';
+    /**
+     * Unified modal overlay controller for:
+     * - 'home' / 'levels' / 'menu': 10-Folio selection screen
+     * - 'win' / 'cleared': Folio Cleared emerald/gold screen (Next / Replay / Home)
+     * - 'fail' / 'lose': Round Failed / Try Again crimson screen (Try Again [R] / Home)
+     *
+     * @param {'home'|'levels'|'menu'|'win'|'cleared'|'fail'|'lose'} view
+     * @param {Object} [options]
+     * @param {boolean} [options.canResume=false]
+     * @param {string} [options.reason]
+     */
+    showOverlay(view, options) {
+      var opts = options || {};
+      var key = String(view || 'home').toLowerCase();
+
       this.pointerCrank.active = false;
       this.pointerCrank.capstanId = null;
+      this.pointerCrank.reverse = false;
       this._clearModalStateClasses();
+
+      if (key === 'home' || key === 'levels' || key === 'menu') {
+        this.mode = 'menu';
+        if (this.elOverlay) this.elOverlay.hidden = false;
+        if (this.elViewLevels) this.elViewLevels.hidden = false;
+        if (this.elViewResult) this.elViewResult.hidden = true;
+        if (this.btnCloseModal) this.btnCloseModal.hidden = !opts.canResume;
+        if (this.elModalTitle) this.elModalTitle.textContent = 'Chronicle Capstan';
+        if (this.elModalSubtitle) {
+          this.elModalSubtitle.textContent = 'An illuminated platformer of brass gears & gilded ink';
+        }
+        this.renderHomeGrid();
+        return;
+      }
+
+      var won = key === 'win' || key === 'cleared';
+      this.mode = won ? 'win' : 'lose';
 
       var stateClass = won ? 'modal-win' : 'modal-fail';
       if (this.elOverlay) {
@@ -826,12 +883,12 @@
         this.elResultSeal.textContent = won ? '✦' : '✖';
       }
       if (this.elResultHeading) {
-        this.elResultHeading.textContent = won ? 'Folio Illuminated' : 'Ink Overran the Page';
+        this.elResultHeading.textContent = won ? 'Folio Cleared' : 'Round Failed';
       }
       if (this.elResultSubtitle) {
         this.elResultSubtitle.textContent = won
-          ? 'Folio ' + meta.folio + ' — ' + meta.title + ' rests sealed in burnished gold.'
-          : this.failReason || 'Press Enter or Try Again to restore the vellum folio.';
+          ? 'Folio ' + meta.folio + ' — ' + meta.title + ' rests sealed in emerald and gold.'
+          : opts.reason || this.failReason || 'Ink overwhelmed the folio. Press R or Enter to try again.';
       }
       if (this.elStatTime) {
         this.elStatTime.textContent = formatTime(this.elapsed);
@@ -853,10 +910,25 @@
           : 'Next Folio';
       }
       if (this.btnRetry) {
-        this.btnRetry.textContent = won ? 'Replay Folio' : 'Try Again';
+        this.btnRetry.hidden = false;
+        this.btnRetry.innerHTML = won
+          ? 'Replay'
+          : 'Try Again <kbd>R</kbd>';
+      }
+      if (this.btnResultLevels) {
+        this.btnResultLevels.hidden = false;
+        this.btnResultLevels.textContent = 'Home';
       }
 
-      this.renderLevelGrid();
+      this.renderHomeGrid();
+    }
+
+    showHomeModal(canResume) {
+      return this.showOverlay('home', { canResume: canResume });
+    }
+
+    showResultModal(outcome) {
+      return this.showOverlay(outcome === 'win' ? 'win' : 'fail');
     }
 
     hideModal() {
@@ -865,16 +937,17 @@
     }
 
     /* ----------------------------------------------------------------------
-       Main Loop & Simulation Update
+       60 Hz Fixed-Timestep Accumulator Loop & Simulation Update
        ---------------------------------------------------------------------- */
 
     startLoop() {
       if (this._running) return;
       this._running = true;
+      this._accumulator = 0;
       this._lastFrameMs = global.performance && global.performance.now
         ? global.performance.now()
         : Date.now();
-      this._rafId = global.requestAnimationFrame(this._onTick);
+      this._rafId = global.requestAnimationFrame(this._onLoop);
     }
 
     stopLoop() {
@@ -885,17 +958,40 @@
       }
     }
 
-    _tick(nowMs) {
+    /**
+     * 60 Hz fixed-timestep accumulator loop.
+     * Steps update(FIXED_DT) deterministically regardless of monitor refresh rate.
+     * @param {number} nowMs
+     */
+    loop(nowMs) {
       if (!this._running) return;
-      var rawDt = (nowMs - this._lastFrameMs) / 1000;
-      this._lastFrameMs = nowMs;
-      var dt = Math.max(0.001, Math.min(0.05, Number.isFinite(rawDt) ? rawDt : 0.016));
 
-      this.time += dt;
-      this.update(dt);
+      var now = typeof nowMs === 'number'
+        ? nowMs
+        : global.performance && global.performance.now
+          ? global.performance.now()
+          : Date.now();
+      var rawDt = (now - this._lastFrameMs) / 1000;
+      this._lastFrameMs = now;
+
+      // Clamp frame delta to prevent spiral-of-death after tab switches
+      var clampedDt = Math.max(0, Math.min(MAX_FRAME_DT, Number.isFinite(rawDt) ? rawDt : FIXED_DT));
+      this._accumulator += clampedDt;
+
+      var steps = 0;
+      while (this._accumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+        this.time += FIXED_DT;
+        this.update(FIXED_DT);
+        this._accumulator -= FIXED_DT;
+        steps++;
+      }
+
+      if (steps >= MAX_STEPS_PER_FRAME) {
+        this._accumulator = 0;
+      }
+
       this.render();
-
-      this._rafId = global.requestAnimationFrame(this._onTick);
+      this._rafId = global.requestAnimationFrame(this._onLoop);
     }
 
     update(dt) {
