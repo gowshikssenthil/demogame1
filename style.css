@@ -128,96 +128,106 @@
       index: 5,
       id: 6,
       folio: 'VI',
-      title: 'Twin Winches',
-      subtitle: 'Balance two coupled capstans against surging river swells.',
+      title: 'Rising Tide',
+      subtitle: 'Hold the winches against pulsing ink wisps and 0.68 river surges.',
       difficulty: 6,
-      parTime: 48,
+      parTime: 52,
+      inkGrace: 3,
       currentStrength: 42,
-      surgeInterval: 6.0,
-      surgeStrength: 28,
+      surgeFactor: 0.68,
+      surgeInterval: 5.8,
+      surgeStrength: 29,
       inkBleedRate: 0.88,
       capstanCount: 2,
-      bargeCount: 1,
-      ringCount: 1,
+      bargeCount: 2,
+      ringCount: 2,
       hasFadingLedges: true,
-      hazardCount: 2,
-      mechanics: ['dual-capstan', 'surge', 'fading-ledges']
+      hazardCount: 3,
+      mechanics: ['wisp', 'surge', 'dual-capstan', 'fading-ledges']
     },
     {
       index: 6,
       id: 7,
       folio: 'VII',
-      title: 'The Orbiting Steps',
-      subtitle: 'Ride the carried rim platforms around twin brass rings.',
+      title: 'Triple Aqueduct',
+      subtitle: 'Coordinate 3 capstans and 3 gilded barges across the great basin.',
       difficulty: 7,
-      parTime: 54,
-      currentStrength: 44,
-      surgeInterval: 5.8,
-      surgeStrength: 30,
+      parTime: 62,
+      inkGrace: 2.5,
+      currentStrength: 45,
+      surgeFactor: 0.56,
+      surgeInterval: 5.4,
+      surgeStrength: 26,
       inkBleedRate: 0.96,
-      capstanCount: 2,
-      bargeCount: 1,
-      ringCount: 2,
+      capstanCount: 3,
+      bargeCount: 3,
+      ringCount: 3,
       hasFadingLedges: true,
-      hazardCount: 2,
-      mechanics: ['puzzle-ring', 'rim-platforms', 'wisp']
+      hazardCount: 3,
+      mechanics: ['triple-aqueduct', 'triple-barge', 'triple-ring']
     },
     {
       index: 7,
       id: 8,
       folio: 'VIII',
-      title: 'Double Berth',
-      subtitle: 'Dock two gilded cargo barges before the margins darken.',
+      title: 'Phantom Script',
+      subtitle: 'Ascend a 3-step fading ink staircase to reach the upper mooring.',
       difficulty: 8,
-      parTime: 62,
-      currentStrength: 46,
-      surgeInterval: 5.4,
-      surgeStrength: 34,
+      parTime: 66,
+      inkGrace: 2.5,
+      currentStrength: 48,
+      surgeFactor: 0.64,
+      surgeInterval: 5.2,
+      surgeStrength: 31,
       inkBleedRate: 1.05,
       capstanCount: 2,
       bargeCount: 2,
       ringCount: 2,
       hasFadingLedges: true,
       hazardCount: 3,
-      mechanics: ['dual-barge', 'dual-capstan', 'puzzle-ring']
+      mechanics: ['fading-staircase', 'dual-barge', 'puzzle-ring', 'wisp']
     },
     {
       index: 8,
       id: 9,
       folio: 'IX',
-      title: 'The Ink Squall',
-      subtitle: 'Time fading bridges through serpents, wisps, and fierce tides.',
+      title: 'Gale of Iron Gall',
+      subtitle: 'Endure dual serpents, ink wisps, and fierce 0.78 current surges.',
       difficulty: 9,
-      parTime: 70,
+      parTime: 74,
+      inkGrace: 2,
       currentStrength: 52,
-      surgeInterval: 4.8,
-      surgeStrength: 40,
+      surgeFactor: 0.78,
+      surgeInterval: 4.5,
+      surgeStrength: 41,
       inkBleedRate: 1.18,
-      capstanCount: 2,
-      bargeCount: 2,
+      capstanCount: 3,
+      bargeCount: 3,
       ringCount: 3,
       hasFadingLedges: true,
-      hazardCount: 3,
-      mechanics: ['triple-ring', 'surge', 'serpent', 'wisp']
+      hazardCount: 4,
+      mechanics: ['dual-serpent', 'wisp', 'surge', 'triple-ring']
     },
     {
       index: 9,
       id: 10,
       folio: 'X',
-      title: 'The Grand Chronicle',
-      subtitle: 'Align all three astrolabe seals and illuminate the final folio.',
+      title: 'Grand Chronicle',
+      subtitle: 'Align the full astrolabe and dock all three barges to end the tale.',
       difficulty: 10,
-      parTime: 82,
+      parTime: 86,
+      inkGrace: 2,
       currentStrength: 56,
-      surgeInterval: 4.4,
-      surgeStrength: 44,
+      surgeFactor: 0.82,
+      surgeInterval: 4.2,
+      surgeStrength: 46,
       inkBleedRate: 1.28,
-      capstanCount: 2,
-      bargeCount: 2,
+      capstanCount: 3,
+      bargeCount: 3,
       ringCount: 3,
       hasFadingLedges: true,
-      hazardCount: 4,
-      mechanics: ['triple-ring', 'dual-barge', 'fading-ledges', 'surge', 'serpent', 'wisp']
+      hazardCount: 5,
+      mechanics: ['grand-finale', 'triple-barge', 'triple-ring', 'fading-ledges', 'surge', 'serpent', 'wisp']
     }
   ];
 
@@ -1968,6 +1978,309 @@
           phase: 2.7
         });
         level.platforms.push(extraLedge);
+        syncCouplings(level);
+        return level;
+      }
+
+      case 5: {
+        /* Folio VI — Rising Tide: ink wisps + 0.68 current surges */
+        level = buildStandardTwoCapstan(
+          meta,
+          Object.assign({}, opts, { twoBarges: true, ringCount: 2, hazardCount: 3 })
+        );
+        level.inkGrace = 3;
+        level.dormantInkGrace = 3;
+        level.surgeFactor = 0.68;
+        for (var c6 = 0; c6 < level.canals.length; c6++) {
+          level.canals[c6].surgeFactor = 0.68;
+          level.canals[c6].surgeStrength = Math.round(level.canals[c6].current * 0.68);
+          level.canals[c6].surgeInterval = 5.8;
+        }
+        // Replace first serpent with an extra roaming ink wisp so wisps headline the tide
+        level.hazards.push({
+          id: 'H-tide-wisp-mid',
+          type: 'wisp',
+          x: 640,
+          y: 298,
+          r: 18,
+          baseX: 640,
+          baseY: 298,
+          ampX: 98,
+          ampY: 22,
+          speed: 1.55,
+          phase: 0.6
+        });
+        syncCouplings(level);
+        return level;
+      }
+
+      case 6: {
+        /* Folio VII — Triple Aqueduct: 3 capstans and 3 gilded barges */
+        level = buildTripleAqueduct(
+          meta,
+          Object.assign({}, opts, { hazardCount: 3 })
+        );
+        level.inkGrace = 2.5;
+        level.dormantInkGrace = 2.5;
+        level.surgeFactor = 0.56;
+        for (var c7 = 0; c7 < level.canals.length; c7++) {
+          level.canals[c7].surgeFactor = 0.56;
+          level.canals[c7].surgeStrength = Math.round(level.canals[c7].current * 0.56);
+        }
+        syncCouplings(level);
+        return level;
+      }
+
+      case 7: {
+        /* Folio VIII — Phantom Script: 3-step fading marginalia staircase */
+        level = buildStandardTwoCapstan(
+          meta,
+          Object.assign({}, opts, { twoBarges: true, ringCount: 2, hazardCount: 3 })
+        );
+        level.inkGrace = 2.5;
+        level.dormantInkGrace = 2.5;
+        level.surgeFactor = 0.64;
+        for (var c8 = 0; c8 < level.canals.length; c8++) {
+          level.canals[c8].surgeFactor = 0.64;
+          level.canals[c8].surgeStrength = Math.round(level.canals[c8].current * 0.64);
+        }
+        // Replace middle bridge platforms with a crisp ascending 3-step fading ink staircase
+        level.platforms = level.platforms.filter(function (p) {
+          return !p.fading;
+        });
+        level.platforms.push(
+          makeFading({
+            id: 'stair-step-1',
+            x: 342,
+            y: 462,
+            w: 118,
+            h: 20,
+            solidDuration: 2.35,
+            warningDuration: 1.05,
+            fadedDuration: 1.5,
+            phase: 0
+          }),
+          makeFading({
+            id: 'stair-step-2',
+            x: 498,
+            y: 398,
+            w: 118,
+            h: 20,
+            solidDuration: 2.35,
+            warningDuration: 1.05,
+            fadedDuration: 1.5,
+            phase: 1.25
+          }),
+          makeFading({
+            id: 'stair-step-3',
+            x: 654,
+            y: 334,
+            w: 118,
+            h: 20,
+            solidDuration: 2.35,
+            warningDuration: 1.05,
+            fadedDuration: 1.5,
+            phase: 2.5
+          }),
+          makeFading({
+            id: 'stair-return',
+            x: 812,
+            y: 410,
+            w: 112,
+            h: 20,
+            solidDuration: 2.4,
+            warningDuration: 1.05,
+            fadedDuration: 1.5,
+            phase: 3.3
+          })
+        );
+        syncCouplings(level);
+        return level;
+      }
+
+      case 8: {
+        /* Folio IX — Gale of Iron Gall: dual serpents, dual wisps & 0.78 surges */
+        level = buildTripleAqueduct(
+          meta,
+          Object.assign({}, opts, { hazardCount: 4 })
+        );
+        level.inkGrace = 2;
+        level.dormantInkGrace = 2;
+        level.surgeFactor = 0.78;
+        for (var c9 = 0; c9 < level.canals.length; c9++) {
+          level.canals[c9].surgeFactor = 0.78;
+          level.canals[c9].surgeStrength = Math.round(level.canals[c9].current * 0.78);
+          level.canals[c9].surgeInterval = 4.5;
+        }
+        // Explicitly compose dual serpents + dual pulsing wisps
+        level.hazards = [
+          {
+            id: 'H-serpent-west',
+            type: 'serpent',
+            x: 344,
+            y: 430,
+            w: 64,
+            h: 24,
+            minX: 300,
+            maxX: 520,
+            vx: 84,
+            dir: 1,
+            phase: 0
+          },
+          {
+            id: 'H-serpent-east',
+            type: 'serpent',
+            x: 840,
+            y: 430,
+            w: 64,
+            h: 24,
+            minX: 740,
+            maxX: 980,
+            vx: -86,
+            dir: -1,
+            phase: 1.4
+          },
+          {
+            id: 'H-wisp-west',
+            type: 'wisp',
+            x: 238,
+            y: 318,
+            r: 17,
+            baseX: 238,
+            baseY: 318,
+            ampX: 0,
+            ampY: 64,
+            speed: 1.9,
+            phase: 0.7
+          },
+          {
+            id: 'H-wisp-east',
+            type: 'wisp',
+            x: 1042,
+            y: 318,
+            r: 17,
+            baseX: 1042,
+            baseY: 318,
+            ampX: 0,
+            ampY: 64,
+            speed: 2.05,
+            phase: 2.4
+          }
+        ];
+        syncCouplings(level);
+        return level;
+      }
+
+      case 9: {
+        /* Folio X — Grand Chronicle: 3-barge finale with full astrolabe triad */
+        level = buildTripleAqueduct(
+          meta,
+          Object.assign({}, opts, { hazardCount: 4 })
+        );
+        level.inkGrace = 2;
+        level.dormantInkGrace = 2;
+        level.surgeFactor = 0.82;
+        level.isFinale = true;
+        for (var c10 = 0; c10 < level.canals.length; c10++) {
+          level.canals[c10].surgeFactor = 0.82;
+          level.canals[c10].surgeStrength = Math.round(level.canals[c10].current * 0.82);
+          level.canals[c10].surgeInterval = 4.2;
+        }
+        // Tighter staggered fading ledges + high central finale stepping stone
+        var finalePhases = [0, 1.35, 2.7];
+        var fi = 0;
+        for (var p10 = 0; p10 < level.platforms.length; p10++) {
+          var fpl = level.platforms[p10];
+          if (fpl && fpl.fading) {
+            fpl.solidDuration = 2.05;
+            fpl.warningDuration = 0.95;
+            fpl.fadedDuration = 1.55;
+            fpl.phase = finalePhases[fi % finalePhases.length];
+            updateFading(fpl, 0, false);
+            fi++;
+          }
+        }
+        level.platforms.push(
+          makeFading({
+            id: 'finale-crown-step',
+            x: 586,
+            y: 256,
+            w: 108,
+            h: 20,
+            solidDuration: 2.1,
+            warningDuration: 0.95,
+            fadedDuration: 1.5,
+            phase: 2.0
+          })
+        );
+        // Finale hazard roster: dual serpents + triple wisps
+        level.hazards = [
+          {
+            id: 'HX-serpent-center',
+            type: 'serpent',
+            x: 540,
+            y: 344,
+            w: 66,
+            h: 24,
+            minX: 468,
+            maxX: 800,
+            vx: 92,
+            dir: 1,
+            phase: 0
+          },
+          {
+            id: 'HX-serpent-low',
+            type: 'serpent',
+            x: 780,
+            y: 510,
+            w: 62,
+            h: 24,
+            minX: 608,
+            maxX: 1052,
+            vx: -88,
+            dir: -1,
+            phase: 1.6
+          },
+          {
+            id: 'HX-wisp-west',
+            type: 'wisp',
+            x: 240,
+            y: 320,
+            r: 17,
+            baseX: 240,
+            baseY: 320,
+            ampX: 0,
+            ampY: 66,
+            speed: 2.1,
+            phase: 0.5
+          },
+          {
+            id: 'HX-wisp-east',
+            type: 'wisp',
+            x: 1040,
+            y: 320,
+            r: 17,
+            baseX: 1040,
+            baseY: 320,
+            ampX: 0,
+            ampY: 66,
+            speed: 2.15,
+            phase: 2.1
+          },
+          {
+            id: 'HX-wisp-crown',
+            type: 'wisp',
+            x: 640,
+            y: 236,
+            r: 16,
+            baseX: 640,
+            baseY: 236,
+            ampX: 106,
+            ampY: 0,
+            speed: 1.75,
+            phase: 3.1
+          }
+        ];
         syncCouplings(level);
         return level;
       }
